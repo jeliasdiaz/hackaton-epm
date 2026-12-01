@@ -117,8 +117,13 @@ Dos advertencias:
 | ICE | 0 a 100. Alto = hogar eficiente, poco concentrado en la hora pico y al día con sus pagos. Bajo = más oportunidad de mejora |
 | Consumo permanente (carga base) | Percentil 10 del consumo horario entre 1 y 5 a. m. de cada ventana de 30 días; se toma la mediana de las ventanas y se expresa en W |
 | Hora pico (punta) | 18:00–21:59 ⚠️ confirmar con EPM |
-| Mora | Factura con **más de 15 días** de atraso (decidido el 1 de diciembre; se revisa con la respuesta del foro). Con cualquier atraso, la mora mide la costumbre de pagar unos días tarde, no el riesgo de dejar de pagar. Con 15 días, el modelo le gana a la regla simple en meses posteriores y en hogares nuevos; con 30 o 60, pierde en hogares nuevos o tiene muy pocos casos. El pipeline compara las cuatro definiciones |
-| Riesgo alto | P(mora) de **25 % o más** (decidido el 1 de diciembre). Con mora de más de 15 días, el modelo separa el cuarto de facturas de más riesgo, y ese cuarto empieza cerca de 25 %. Los porcentajes del modelo se leen como un orden, no como una probabilidad literal: la calibración muestra que los comprime hacia el medio |
+| Mora | Factura con **más de 15 días** de atraso (decidido el 1 de diciembre; se revisa con la respuesta del foro). **Por qué, primero por lo que significa:** pagar unos días tarde es una costumbre común y barata; pasar de 15 días ya es atrasarse de verdad. **Y porque con ella el modelo sirve:** el día de la emisión marca una parte chica de las facturas, y ahí queda buena parte de la mora que de verdad ocurre después. El pipeline lo imprime en meses posteriores y en hogares nuevos: qué parte se marca, qué parte de la mora se atrapa (con su intervalo de 95 %), cuántas veces el azar, qué hace la regla simple marcando las mismas facturas y con cuántos días de anticipación. Las cuatro definiciones (0, 15, 30 y 60 días) se muestran como prueba de robustez, no para escoger la que más favorece |
+| Riesgo alto | P(mora) de **25 % o más** (decidido el 1 de diciembre). Con mora de más de 15 días, el modelo separa el cuarto de facturas de más riesgo, y ese cuarto empieza cerca de 25 %. Los porcentajes del modelo se leen como un orden, no como una probabilidad literal: la calibración muestra que los comprime hacia el medio. **Al cliente se le dice "riesgo alto" o "bajo", nunca un porcentaje** |
+| Prepago con crédito | Para el riesgo alto: recarga su meta del mes (la mediana de sus meses anteriores), alerta cuando le quedan 3 días de saldo, crédito de energía si se le acaba (nunca menos que su consumo permanente), exceso a tarifa × 1,3 (supuesto nuestro, inspirado en el programa transitorio de la CREG, Res. 101 120 de 2026) y premio si el mes siguiente cumple. **Caso base: no supone que baje el consumo**; el ~13 % medido en Ciudad del Cabo va como escenario |
+| Ruta solar (siguiente paso) | Al riesgo alto no se le niega la ruta solar: se le ofrece primero prepago y eficiencia, y cuando lleve 3 meses seguidos con riesgo bajo, pasa al producto solar que le toca |
+| Coach hídrico (propuesta) | Capa digital para todos, sin pedirla: semáforo de embalses, comparación con hogares eficientes parecidos y alerta de mitad de mes. Efecto supuesto: 2 % del consumo (Opower) |
+| Billetera energética (propuesta) | Para riesgo bajo y estrato medio, si la pide: presupuesto del mes en pesos con alertas al 50, 80 y 100 %. No se le supone ahorro: su valor es que un alza no llegue por sorpresa |
+| Plan Renueve (propuesta) | En eficiencia y EPM a tu puerta: cuánto puede costar el cambio de equipos para que lo pague su propio ahorro en 36 cuotas, sin que suba la factura. Lo financia un aliado, o EPM solo lo que sea parte del servicio ⚠️ |
 | Factura sin desenlace | Vence después del corte, o sigue abierta sin haber pasado el umbral: todavía no se sabe si cae en mora, y el modelo no la usa para entrenar |
 | Mes de consumo de una factura | El de unos 18 días antes de su emisión; luego se asigna en orden dentro de cada hogar |
 | Segmento energético | Grupo del hogar según su mezcla de tipos de día, su nivel de consumo y su carga base |
@@ -152,6 +157,16 @@ GWh = Σ_s N_s × promedio_{h∈s}(ΔE_h) × T × a / 1.000.000
 - Escenarios de adopción de **5, 15 y 30 %**. Nunca una sola cifra.
 - **Representatividad:** 22 hogares no representan a los clientes de EPM, y el estrato no varía en la muestra, así que no se puede reponderar por estrato. El aporte se reporta por cada 100.000 hogares parecidos a los de la muestra, y se dice así ⚠️.
 - **No sumar los picos de cada hogar como si fueran simultáneos.** Se usa el consumo de todos en la misma hora pico (coincidencia).
+
+### Por capas: de dónde sale cada MW
+
+El ahorro promedio por cliente se arma en capas, y cada una se aplica sobre lo que deja la anterior, así que el mismo kWh no se cuenta dos veces:
+
+1. **Plan por hogar:** a × S. S es el ahorro medido en las señales de cada hogar y a, la adopción.
+2. **+ Coach hídrico para todos:** e_c × (C − a × S). C es el consumo promedio por cliente y e_c = 2 % (Opower). No depende de la adopción, porque le llega a todos.
+3. **+ Efecto del prepago:** a × e_p × (1 − e_c) × R. R es el consumo que les queda a los hogares de riesgo alto, promediado sobre todos los clientes, y e_p ≈ 13 % (Ciudad del Cabo). Va de último porque es el supuesto más lejano de estos datos.
+
+La cifra conservadora es la primera capa. Las otras dos se muestran aparte, con su fuente.
 
 ### Agua que se queda en el embalse
 
@@ -194,7 +209,10 @@ Con 22 hogares, meter estrato o zona como variables de un modelo produce "efecto
 |---|---|---|
 | Solo 22 hogares | Agrupaciones, modelos y comparaciones inestables; dos jurados son científicos de datos | Agrupar ~1.500 semanas-hogar, modelar ~400 facturas, ICE con umbrales fijos |
 | El modelo de mora "ve el futuro" | Métricas infladas que se caen en la final | Cada factura solo usa lo que se sabía al emitirla: los días de atraso de las anteriores se cuentan hasta esa fecha, y una abierta que no ha pasado el umbral no cuenta. Hay una prueba automática que lo verifica |
-| Definición de mora | Con cualquier atraso, casi todos los hogares están "en mora" y el modelo mide costumbre, no riesgo | Más de 15 días, elegido con la calibración y los cortes que imprime el pipeline; se pregunta en el foro |
+| Definición de mora | Con cualquier atraso, casi todos los hogares están "en mora" y el modelo mide costumbre, no riesgo. Si se escoge la definición donde el modelo sale mejor, parece hecho a la medida | Más de 15 días, justificado primero por lo que significa; las cuatro definiciones se muestran como robustez; se pregunta en el foro |
+| Efectos traídos de otros países | El 13 % del prepago es de Ciudad del Cabo (cambio obligatorio) y el 2 % del coach, de Estados Unidos | Caso base sin esos efectos; van como capas aparte, con su fuente, y se dice que son supuestos |
+| Financiar equipos en la factura | El Consejo de Estado tumbó el programa Somos de EPM: financiar electrodomésticos se sale de su objeto | El Plan Renueve calcula cuánto paga el ahorro, no propone un crédito de EPM: lo financia un aliado, o EPM solo lo que es parte del servicio (como la conexión a gas) ⚠️ |
+| Citar la CREG 101 120 de 2026 | Su arranque se suspendió (Circular 326) y se movió (Res. 101 126); no es de prepago | Se cita como inspiración ("como el programa transitorio de la CREG"), y antes del video se verifica si está en operación |
 | Perfiles inestables | Los hogares tienen casi la misma forma de día: los grupos cambian con otra muestra | No apoyar el pitch en ellos; ⚠️ propuesta: segmentar por nivel, carga base y tendencia |
 | Representatividad | 22 hogares no son EPM, y el estrato no varía en la muestra | Escenarios y rangos, decir para qué tipo de hogar valen las cifras |
 | Datos por hora para señales de uso | Una ducha de 10 minutos se diluye en la hora | Hablar de "señales", no de aparatos; probar en sintéticos; usar la corriente si es máxima |
@@ -220,7 +238,7 @@ Los 10 finalistas se califican de 1 a 5 (en pasos de 0,5) en cada criterio. El p
 |---|---|---|
 | Rigor técnico | 25 % | Limpieza documentada; validación con meses posteriores y por hogar; comparación contra una regla simple; usos coherentes con el total; todo reproducible con sintéticos |
 | Impacto ante El Niño | 20 % | MW, GWh, m³ de agua y clientes en riesgo, por escenario y con supuestos |
-| Creatividad e innovación | 15 % | Señales de uso, la rutina (perfiles por semana) separada de los eventos (usos), la plataforma digital como canal, agua del embalse |
+| Creatividad e innovación | 15 % | Una sola mecánica (meta, alerta y premio) en tres intensidades: coach hídrico para todos, billetera para quien pide control y prepago con crédito para el riesgo alto. Ruta solar como graduación, Plan Renueve, señales de uso y agua del embalse |
 | Correlaciones y visualizaciones | 15 % | Consumo por hora y temporada, temperatura, segmentos; gráficos que se entienden solos |
 | Escalabilidad y aplicabilidad | 15 % | ICE con umbrales fijos, proceso que corre para miles de hogares, canal = app de EPM |
 | Presentación | 10 % | Pitch de 3 min con una historia, la ficha de un hogar y cifras que se recuerdan |
@@ -239,3 +257,8 @@ Los 10 finalistas se califican de 1 a 5 (en pasos de 0,5) en cada criterio. El p
 - Página pública del reto y portal del participante: <https://hackatoninnovate-grupoepm.vercel.app>
 - Términos y condiciones de la Hackatón Innóvate Grupo EPM 2026 (PDF, enlazado desde la página).
 - ⚠️ Consumo de subsistencia y subsidios por estrato: valores de referencia de la regulación colombiana, que se verifican con las facturas del reto.
+- Prepago: B. K. Jack y G. Smith, "Charging Ahead: Prepaid Metering, Electricity Use, and Utility Revenue", *American Economic Journal: Applied Economics* (2020); NBER w22895 (2016).
+- Reportes de consumo con comparación social: H. Allcott, "Social Norms and Energy Conservation", *Journal of Public Economics* 95 (2011).
+- Programa transitorio de incentivos al uso eficiente de la energía: Resolución CREG 101 120 de 2026, Circular CREG 326 de 2026 y Resolución CREG 101 126 de 2026 (gestor normativo de la CREG).
+- Fin del programa Somos de EPM por decisión del Consejo de Estado (prensa, mayo de 2023).
+- Antecedente local de ahorro ante El Niño: campaña "Apagar paga" (marzo y abril de 2016; cifras de prensa, sin auditoría independiente).

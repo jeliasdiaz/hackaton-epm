@@ -7,10 +7,19 @@ Equipo: José Elías Díaz Marín y Yader Alejandro Vega Sabogal.
 ## Qué hace
 
 1. **Perfiles de consumo:** lee cómo y cuándo consume cada hogar, agrupando la forma promedio de sus semanas de consumo (modelo no supervisado). Estima su consumo permanente y las señales de sus usos: permanente, iluminación, alta potencia y motores.
-2. **Salud de pago:** estima la probabilidad de mora de la próxima factura (modelo supervisado, validado con meses posteriores y con hogares que el modelo no vio).
+2. **Salud de pago:** estima el riesgo de mora de la próxima factura (mora = más de 15 días de atraso). Es un modelo supervisado, validado con meses posteriores y con hogares que no vio, y comparado con una regla simple que marca el mismo número de facturas.
 3. **ICE:** un puntaje de 0 a 100 por hogar, con subíndices interpretables y pesos justificados por el impacto de cada palanca.
-4. **Portafolio sugerido:** hasta 3 productos por hogar, cada uno con la señal de consumo que lo origina y su ahorro en kWh y pesos. Los hogares de riesgo alto reciben primero prepago con crédito y eficiencia; los de riesgo bajo, paneles (con batería si consumen más de noche) o solar comunitaria si su consumo es bajo. El prepago se simula día a día con el consumo real de cada hogar (`ice/prepago.py`).
-5. **Estrategia ante El Niño:** plan por hogar y aporte agregado (MW evitados en punta, GWh ahorrados y clientes en riesgo por alza tarifaria), con escenarios de adopción.
+4. **Portafolio sugerido:** hasta 3 productos por hogar, cada uno con la señal de consumo que lo origina y su ahorro en kWh y pesos.
+   - **Riesgo alto:** reciben primero prepago con crédito y eficiencia. La ruta solar les queda como siguiente paso, cuando su riesgo baje.
+   - **Riesgo bajo:** paneles (con batería si consumen más de noche) o solar comunitaria si su consumo es bajo.
+   - **Prepago:** se simula día a día con el consumo real de cada hogar (`ice/prepago.py`). El caso base no supone que baje el consumo.
+   - **Plan Renueve:** dice cuánto puede costar el cambio de equipos para que lo pague su propio ahorro.
+5. **Capa digital** (`ice/coach.py`, propuestas fuera del catálogo): la misma mecánica del prepago (meta, alerta y premio) sin cambiar la forma de pago.
+   - **Coach hídrico, para todos:** semáforo de embalses, comparación con hogares eficientes parecidos y alerta de mitad de mes.
+   - **Billetera energética, para quien pide control:** presupuesto en pesos con alertas al 50, 80 y 100 %.
+6. **Estrategia ante El Niño:** plan por hogar y aporte agregado (MW evitados en punta, GWh ahorrados, agua y clientes en riesgo por alza tarifaria), con escenarios de adopción.
+   - Va por capas: plan medido, + coach para todos, + efecto del prepago.
+   - Cada capa se aplica sobre lo que deja la anterior, así que el mismo kWh no se cuenta dos veces.
 
 El planteamiento completo está en [docs/01-problema.md](docs/01-problema.md).
 
@@ -43,6 +52,16 @@ uv run streamlit run app/tablero.py                 # abre salidas/real/ primero
 ```
 
 Si `portafolio.csv` no está junto a los datos, se toma de la carpeta de arriba (se publicó aparte del .zip).
+
+### Levantar el tablero, paso a paso
+
+1. **Resultados primero.** El tablero no calcula nada: lee la carpeta que escribe el pipeline. Después de cualquier cambio de código o de datos, vuelve a correr `uv run python -m ice.pipeline --datos data/raw` (o `--datos data/sintetico`).
+2. **Levántalo:** `uv run streamlit run app/tablero.py`. Abre <http://localhost:8501> en el navegador. Si no abre solo, copia la dirección que imprime la terminal.
+3. **Elige la carpeta** en el selector "Resultados": `salidas/real` (aparece primero si existe) o `salidas/sintetico`. Para forzar una sola carpeta: `ICE_RESULTADOS=$PWD/salidas/sintetico uv run streamlit run app/tablero.py`.
+4. **Para grabar el video,** abre directo una pestaña con `?pestana=` en la dirección. Por ejemplo, <http://localhost:8501/?pestana=El%20Niño>.
+5. **Para apagarlo,** `Ctrl+C` en la terminal.
+
+Corre solo en tu máquina y sin telemetría. Con datos reales no se publica. El video es público, así que de los datos reales se muestran solo agregados; la ficha de un hogar, mejor con uno sintético.
 
 ## El tablero
 

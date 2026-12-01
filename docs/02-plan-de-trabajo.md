@@ -5,33 +5,37 @@ Cronograma, reparto y preguntas para la organización. Se actualiza a medida que
 ## Estado (martes 1, noche)
 
 **Hecho:**
-- Los datos reales están cargados y validados en la máquina de José: el medidor cuadra con las facturas, y la foto de mora de EPM (`dias_mora.csv`) cuadra con lo que calculamos.
-- El adaptador del formato de EPM (`ice/epm.py`) y todo el pipeline corren con los datos reales y con el portafolio real.
-- Salud de pago sin fuga de información, comparada con una regla simple justa, con cuatro definiciones de mora.
+- **Datos reales:** cargados y validados en la máquina de José. El medidor cuadra con las facturas, y la foto de mora de EPM (`dias_mora.csv`) cuadra con lo que calculamos. El adaptador (`ice/epm.py`) y todo el pipeline corren con los datos y el portafolio reales.
+- **Salud de pago:**
+  - sin fuga de información y comparada con una regla simple justa;
+  - explicada con la fórmula, el desglose por hogar, la calibración y qué tanto acierta cada corte;
+  - el argumento de la definición de mora sale impreso, listo para decirlo (ver abajo).
+- **Tablero de decisiones** (`app/tablero.py`, solo local): resumen y prioridades, ficha del hogar, El Niño, portafolio, prepago, ICE, exploración y rigor.
+- **Portafolio por riesgo:**
+  - riesgo alto → prepago con crédito y eficiencia, y la ruta solar como siguiente paso (no se le niega);
+  - riesgo bajo → paneles (con batería si consume más de noche) o solar comunitaria.
+- **Prepago con crédito** simulado con el consumo diario real (`ice/prepago.py`). El caso base no supone que baje el consumo.
+- **Propuestas fuera del catálogo:**
+  - coach hídrico para todos y billetera energética para riesgo bajo (`ice/coach.py`);
+  - Plan Renueve: cuánto puede costar el cambio de equipos para que lo pague su propio ahorro.
+- **El Niño por capas:** plan medido, + coach para todos, + efecto del prepago, cada capa sobre lo que deja la anterior.
+- **Notebook** de punta a punta sobre los sintéticos (`notebooks/ice_de_punta_a_punta.ipynb`).
 
-**Decisiones del equipo antes de seguir:**
-1. **Definición de mora.** Propuesta: más de 30 días de atraso.
-2. **Matriz señal → producto** (`config.PRODUCTO_POR_SENAL`). La valida José.
-3. **Perfiles.** La forma del día no separa bien a los hogares. Propuesta: segmentar por nivel, carga base y tendencia.
-4. **Pesos del ICE.** La hora pico pesa poco, y es la palanca de El Niño. Hay que decidir si se le da peso por su valor en punta.
+**Decidido (1 de diciembre):** mora = más de 15 días de atraso, y riesgo alto = P(mora) de 25 % o más. Se revisa si EPM responde otra definición en el foro (pregunta 1); cambiarla es una línea en `config.py`.
 
-**Atrasado frente al cronograma:** la exploración con gráficos (martes 11:30–14:00).
+**Cómo se defiende la mora de más de 15 días.** Primero por lo que significa: pagar unos días tarde es costumbre común y barata, y pasar de 15 días ya es atrasarse de verdad. Después, con lo que imprime el pipeline (bloque "Argumento de hoy"), en meses posteriores y en hogares que el modelo no vio:
+- qué parte de las facturas marca el corte y qué parte de la mora queda ahí, con su intervalo de 95 %;
+- cuántas veces es eso lo que atraparía marcar al azar;
+- qué atrapa la regla simple marcando las mismas facturas;
+- con cuántos días de anticipación llega la alerta.
 
-## Estado (martes 1, 6 p. m.)
-
-**Hecho:**
-- Tablero de decisiones (`app/tablero.py`): resumen y prioridades, ficha del hogar, El Niño, portafolio, prepago, ICE, exploración y rigor. Corre en local.
-- Política del portafolio por riesgo: riesgo alto → prepago con crédito y eficiencia; riesgo bajo → paneles (con batería si consume más de noche) o solar comunitaria.
-- Prepago con crédito simulado con el consumo diario real (`ice/prepago.py`).
-- La P(mora) se explica: fórmula, desglose por hogar, calibración y qué tanto acierta cada corte.
-- Notebook de punta a punta sobre los sintéticos (`notebooks/ice_de_punta_a_punta.ipynb`).
+No basta con "atrapamos la mitad": marcando la mitad de las facturas al azar también se atraparía la mitad.
 
 **Decisiones pendientes:**
-1. ~~Definición de mora y corte de riesgo alto.~~ **Decidido:** mora = más de 15 días y riesgo alto = P(mora) de 25 % o más. Se revisa si EPM responde otra definición en el foro (pregunta 1): es una línea en `config.py`.
-2. **Matriz señal → producto** con la nueva política (`config.PRODUCTO_POR_SENAL`). La valida José.
-3. **Peso de la hora pico en el ICE** (5 %): es la palanca de El Niño.
-4. **Vigencia de la Resolución CREG 101 120 de 2026** (factor 1,30 del exceso en prepago).
-5. Perfiles: siguen inestables con los reales (no se usan para decidir).
+1. **Política del portafolio** (`config.PRODUCTO_POR_SENAL`) y propuestas nuevas. Las valida José.
+2. **Peso de la hora pico en el ICE** (5 %): es la palanca de El Niño.
+3. **CREG 101 120 de 2026.** Su arranque se suspendió (Circular 326) y se movió (Res. 101 126). Se cita como inspiración del factor 1,30, que es un supuesto nuestro. Antes del video, verificar si está en operación.
+4. **Perfiles:** siguen inestables con los datos reales; no se usan para decidir.
 
 ## Fechas que mandan (portal)
 
@@ -99,9 +103,9 @@ Los dos deben poder explicar y defender todo (términos §13).
 | Tiempo | Bloque |
 |---|---|
 | 0:00–0:20 | Gancho: El Niño y una cifra propia |
-| 0:20–1:10 | Cómo leemos cada hogar: perfiles y señales de uso |
-| 1:10–1:50 | ICE y salud de pago: la ficha de un hogar |
-| 1:50–2:35 | Impacto: MW, GWh, m³ de agua y clientes en riesgo, por escenario |
+| 0:20–1:10 | Cómo leemos cada hogar: señales de uso y el mapa ahorro × riesgo (los perfiles no, porque son inestables) |
+| 1:10–1:50 | La ficha de un hogar: ICE, riesgo alto o bajo, y su plan. Una mecánica (meta, alerta y premio) en tres intensidades: coach para todos, billetera, prepago con crédito |
+| 1:50–2:35 | Impacto por capas: plan medido, + coach para todos, + prepago. MW, GWh, m³ de agua y clientes en riesgo, por escenario |
 | 2:35–3:00 | Escalabilidad (hogares por minuto, canal: app de EPM) y cierre |
 
 ## Preguntas
@@ -117,10 +121,11 @@ Las respuestas son públicas: se pregunta por definiciones y criterios, no por n
 1. ¿Cómo definen la mora: cualquier día de atraso o desde cierto número de días (por ejemplo, más de 30)?
 2. ¿Contra qué base escalamos el aporte de todos los clientes? Número de clientes residenciales de EPM (y por estrato, si se puede).
 3. ¿Qué horas toman como punta para los MW evitados?
-4. ¿Hay un escenario de alza tarifaria de referencia para El Niño?
-5. ¿Los productos del portafolio tienen costos o ahorros de referencia?
+4. ¿Hay un escenario de alza tarifaria de referencia para El Niño? ¿Está en operación para los clientes de EPM el programa transitorio de incentivos de la CREG (Res. 101 120 de 2026)?
+5. ¿Los productos del portafolio tienen costos, ahorros o tasas de adopción de referencia (por ejemplo, cuánto baja el consumo con prepago)?
 
 Si queda espacio:
+- Como el video tiene que ser público: ¿podemos mostrar el resultado de un hogar de la muestra sin identificarlo, o solo agregados?
 - ¿Vale un repo con el notebook ejecutado sobre datos sintéticos, y los resultados reales en "Documentos adicionales"?
 - Si José lo decide: ¿podemos usar un asistente de IA que lea los datos, si lo declaramos?
 
