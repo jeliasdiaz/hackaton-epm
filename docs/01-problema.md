@@ -27,7 +27,7 @@ Es un documento vivo: el martes 1 de diciembre, cuando lleguen los datos, se act
 
 | # | Lo que pide el reto | Qué entregamos | Método | Cómo sabemos que está bien | Suma en |
 |---|---|---|---|---|---|
-| 1 | **Perfiles de consumo:** patrones, consumo permanente y señales de los principales usos, con un modelo no supervisado | Segmento con nombre por hogar, carga base en W y usos estimados en kWh/mes por categoría | Agrupación de *días* de consumo (no de hogares), carga base por percentil nocturno y reglas de señales | Agrupación estable; usos + residuo = consumo total; detectores probados en datos sintéticos donde se sabe la verdad | Rigor, Creatividad, Correlaciones |
+| 1 | **Perfiles de consumo:** patrones, consumo permanente y señales de los principales usos, con un modelo no supervisado | Segmento con nombre por hogar, carga base en W y usos estimados en kWh/mes por categoría | Agrupación de *semanas* de cada hogar (la rutina; no se agrupan hogares), carga base por percentil nocturno y reglas de señales para los eventos | Agrupación estable; usos + residuo = consumo total; detectores probados en datos sintéticos donde se sabe la verdad | Rigor, Creatividad, Correlaciones |
 | 2 | **Salud de pago:** probabilidad de mora, con un modelo supervisado | P(mora) de la próxima factura, por hogar | Regresión logística regularizada sobre facturas (hogar-mes) | Validación temporal y por hogar; le gana a "repite lo del mes anterior"; probabilidades calibradas | Rigor |
 | 3 | **ICE:** 0 a 100 por hogar, con subíndices interpretables y pesos justificados | Tabla con ICE, subíndices y segmento por hogar | Subíndices con umbrales fijos y pesos según el impacto de cada palanca | El orden de los hogares casi no cambia si los pesos se mueven ±20 % | Rigor, Escalabilidad |
 | 4 | **Portafolio sugerido:** hasta 3 productos priorizados por hogar, justificados con datos | Ficha por cliente con oportunidades y top 3 en kWh y pesos | Matriz señal → producto, con un puntaje | Cada recomendación cita su señal y su cifra | Creatividad, Impacto, Escalabilidad |
@@ -186,7 +186,7 @@ Con 22 hogares, meter estrato o zona como variables de un modelo produce "efecto
 
 | Riesgo | Por qué duele | Parche |
 |---|---|---|
-| Solo 22 hogares | Agrupaciones, modelos y comparaciones inestables; dos jurados son científicos de datos | Agrupar ~11 mil días, modelar ~400 facturas, ICE con umbrales fijos |
+| Solo 22 hogares | Agrupaciones, modelos y comparaciones inestables; dos jurados son científicos de datos | Agrupar ~1.500 semanas-hogar, modelar ~400 facturas, ICE con umbrales fijos |
 | El modelo de mora "ve el futuro" | Métricas infladas que se caen en la final | Solo información disponible al emitir cada factura; validación con meses posteriores |
 | Representatividad | 22 hogares no son EPM | Reponderar por estrato, dar rangos y escenarios |
 | Datos por hora para señales de uso | Una ducha de 10 minutos se diluye en la hora | Hablar de "señales", no de aparatos; probar en sintéticos; usar la corriente si es máxima |
@@ -212,7 +212,7 @@ Los 10 finalistas se califican de 1 a 5 (en pasos de 0,5) en cada criterio. El p
 |---|---|---|
 | Rigor técnico | 25 % | Limpieza documentada; validación con meses posteriores y por hogar; comparación contra una regla simple; usos coherentes con el total; todo reproducible con sintéticos |
 | Impacto ante El Niño | 20 % | MW, GWh, m³ de agua y clientes en riesgo, por escenario y con supuestos |
-| Creatividad e innovación | 15 % | Señales de uso, agrupación de días, notificaciones como canal, agua del embalse |
+| Creatividad e innovación | 15 % | Señales de uso, la rutina (perfiles por semana) separada de los eventos (usos), notificaciones como canal, agua del embalse |
 | Correlaciones y visualizaciones | 15 % | Consumo por hora y temporada, temperatura, segmentos; gráficos que se entienden solos |
 | Escalabilidad y aplicabilidad | 15 % | ICE con umbrales fijos, proceso que corre para miles de hogares, canal = app de EPM |
 | Presentación | 10 % | Pitch de 3 min con una historia, la ficha de un hogar y cifras que se recuerdan |

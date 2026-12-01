@@ -1,0 +1,85 @@
+"""Perfiles, usos, pago e ICE."""
+import numpy as np
+import pandas as pd
+import pytest
+
+from ice import features, indice, pago, perfiles, usos
+
+
+@pytest.fixture(scope="module")
+def variables(ami_limpio, tablas):
+    return features.variables_hogar(ami_limpio, tablas["temperatura"])
+
+
+def test_usos_suman_el_consumo_total(ami_limpio, variables):
+    u = usos.estimar_usos(ami_limpio, variables["base_w"])
+    suma = u[usos.COMPONENTES].sum(axis=1)
+    assert np.allclose(suma, u["total"], atol=1e-9)
+    assert (u[usos.COMPONENTES] >= -1e-12).all().all()
+
+
+def test_detectores_contra_la_verdad(ami_limpio, variables, tablas):
+    u = usos.estimar_usos(ami_limpio, variables["base_w"])
+    val = usos.validar_detectores(usos.detectores(u, variables), tablas["verdad"]).set_index("detector")
+    assert val.loc["carga_base_alta", "exhaustividad"] >= 0.8
+    assert val.loc["solar", "exhaustividad"] == 1.0
+    assert (val["falsos_positivos"] <= 1).all()
+
+
+def test_perfiles_estables_y_con_nombre(ami_limpio, variables):
+    solares = variables.index[variables["exporta_kwh_mes"] > 1].tolist()
+    semanas = perfiles.curvas_semanales(perfiles.curvas_diarias(ami_limpio, excluir=solares))
+    assert np.allclose(semanas.sum(axis=1), 1)
+    etiquetas, centroides, met = perfiles.agrupar(semanas)
+    nombres = perfiles.nombrar_tipos(centroides)
+    assert 3 <= met["k"] <= 6
+    assert len(set(nombres.values())) == len(nombres)        # nombres únicos
+    seg = perfiles.segmentos(etiquetas, nombres, variables, solares)
+    assert set(seg.index) == set(variables.index)            # todos los hogares tienen segmento
+
+
+def test_pago_sin_fuga_de_informacion(tablas):
+    """Cambiar facturas futuras no puede cambiar las variables de facturas anteriores."""
+    f1 = pago.tabla_facturas(tablas["facturas"], tablas["pagos"], tablas["hogares"])
+    periodos = sorted(tablas["facturas"]["periodo"].unique())
+    corte = periodos[len(periodos) // 2]
+    facturas2 = tablas["facturas"].copy()
+    pagos2 = tablas["pagos"].copy()
+    futuro_f = facturas2["periodo"] > corte
+    facturas2.loc[futuro_f, "valor_cop"] *= 10
+    pagos2.loc[pagos2["periodo"] > corte, "dias_mora"] = 99
+    f2 = pago.tabla_facturas(facturas2, pagos2, tablas["hogares"])
+    pasado = f1["periodo"] <= corte
+    pd.testing.assert_frame_equal(f1.loc[pasado, pago.VARIABLES], f2.loc[pasado, pago.VARIABLES])
+
+
+def test_pago_valida_contra_la_regla_simple(tablas):
+    f = pago.tabla_facturas(tablas["facturas"], tablas["pagos"], tablas["hogares"])
+    met = pago.validar(f)
+    assert "hogares_nuevos" in met
+    assert "regla_mes_anterior" in met["hogares_nuevos"]
+    prob = pago.predecir(pago.entrenar(f), pago.siguiente(f))
+    assert prob.between(0, 1).all()
+
+
+def test_ice_en_rango_y_robusto(variables, tablas):
+    f = pago.tabla_facturas(tablas["facturas"], tablas["pagos"], tablas["hogares"])
+    prob = pago.predecir(pago.entrenar(f), pago.siguiente(f))
+    sub = indice.subindices(variables, prob)
+    assert sub.min().min() >= 0 and sub.max().max() <= 100
+    pesos = indice.pesos_por_impacto(variables)
+    assert abs(pesos.sum() - 1) < 1e-3
+    ice = indice.calcular(sub, pesos)
+    assert ice.between(0, 100).all()
+    _, tau = indice.sensibilidad(sub, pesos)
+    assert -1 <= tau <= 1
+
+
+def test_ice_no_depende_de_los_demas_hogares(variables, tablas):
+    """Umbrales fijos: quitar hogares no cambia el subíndice energético de los que quedan."""
+    prob = pd.Series(0.1, index=variables.index)
+    todos = indice.subindices(variables, prob)
+    mitad = variables.iloc[: len(variables) // 2]
+    parcial = indice.subindices(mitad, prob.loc[mitad.index])
+    cols = ["s_base", "s_punta", "s_nivel", "s_tendencia"]
+    pd.testing.assert_frame_equal(todos.loc[mitad.index, cols], parcial[cols])

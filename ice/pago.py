@@ -1,0 +1,161 @@
+"""Salud de pago (modelo supervisado): probabilidad de que la próxima factura caiga en mora.
+
+- Unidad: la factura (hogar-mes), no el hogar: ~400 filas en vez de 22.
+- Sin fuga de información: cada factura solo usa lo que se sabía al emitirla.
+- Validación doble: con meses posteriores (¿predice el futuro?) y con hogares que el modelo no
+  vio (¿sirve para hogares nuevos? → escalabilidad).
+- Se compara con una regla simple, "repite lo del mes anterior": si no le gana, no sirve.
+- Regresión logística: sus coeficientes se pueden explicar en el pitch.
+"""
+from __future__ import annotations
+
+import numpy as np
+import pandas as pd
+from sklearn.linear_model import LogisticRegression
+from sklearn.metrics import average_precision_score, brier_score_loss, roc_auc_score
+from sklearn.model_selection import GroupKFold
+from sklearn.pipeline import Pipeline, make_pipeline
+from sklearn.preprocessing import StandardScaler
+
+from ice import config
+
+VARIABLES = ["mora_ant1", "mora_ant2", "tasa_mora_hist", "n_previas", "dias_mora_prom_hist",
+             "valor_rel", "kwh_rel", "pct_subsidio", "es_prima", "usa_app"]
+
+
+def _promedio_previo(f: pd.DataFrame, columna: str, rezago: int) -> pd.Series:
+    """Promedio de los valores anteriores (con rezago) dentro de cada hogar."""
+    previo = f.groupby("id_hogar")[columna].shift(rezago)
+    suma = previo.fillna(0).groupby(f["id_hogar"]).cumsum()
+    n = previo.notna().astype(int).groupby(f["id_hogar"]).cumsum()
+    return suma / n.replace(0, np.nan)
+
+
+def _media_movil_previa(f: pd.DataFrame, columna: str, ventana: int = 3) -> pd.Series:
+    previo = f.groupby("id_hogar")[columna].shift(1)
+    return previo.groupby(f["id_hogar"]).transform(lambda s: s.rolling(ventana, min_periods=1).mean())
+
+
+def tabla_facturas(facturas: pd.DataFrame, pagos: pd.DataFrame, hogares: pd.DataFrame | None = None) -> pd.DataFrame:
+    """Una fila por factura con la variable objetivo (mora) y variables conocidas al emitirla."""
+    f = facturas.merge(pagos[["id_hogar", "periodo", "dias_mora"]], on=["id_hogar", "periodo"], how="left")
+    f = f.sort_values(["id_hogar", "periodo"]).reset_index(drop=True)
+    f["mora"] = np.where(f["dias_mora"].isna(), np.nan, (f["dias_mora"] > config.MORA_DIAS_UMBRAL).astype(float))
+
+    g = f.groupby("id_hogar")
+    # La factura anterior ya venció cuando se emite esta: se sabe si se pagó a tiempo.
+    f["mora_ant1"] = g["mora"].shift(1)
+    f["mora_ant2"] = g["mora"].shift(2)
+    f["n_previas"] = g.cumcount()
+    f["tasa_mora_hist"] = _promedio_previo(f, "mora", 1)
+    # Los días de mora de la anterior pueden no estar cerrados aún: se usa desde la antepenúltima.
+    f["dias_mora_prom_hist"] = _promedio_previo(f, "dias_mora", 2)
+    f["valor_rel"] = f["valor_cop"] / _media_movil_previa(f, "valor_cop")
+    f["kwh_rel"] = f["kwh_facturado"] / _media_movil_previa(f, "kwh_facturado")
+    if {"subsidio_cop", "tarifa_cop_kwh"} <= set(f.columns):
+        bruto = f["kwh_facturado"] * f["tarifa_cop_kwh"]
+        f["pct_subsidio"] = f["subsidio_cop"] / bruto.replace(0, np.nan)
+    else:
+        f["pct_subsidio"] = 0.0
+    f["es_prima"] = f["fecha_vencimiento"].dt.month.isin([6, 12]).astype(float)
+    if hogares is not None and "usa_app" in hogares.columns:
+        f["usa_app"] = f["id_hogar"].map(hogares.set_index("id_hogar")["usa_app"]).astype(float)
+    else:
+        f["usa_app"] = 0.0
+    f[VARIABLES] = f[VARIABLES].replace([np.inf, -np.inf], np.nan)
+    return f.fillna({"mora_ant1": 0, "mora_ant2": 0, "tasa_mora_hist": 0, "dias_mora_prom_hist": 0,
+                     "valor_rel": 1, "kwh_rel": 1, "pct_subsidio": 0, "usa_app": 0})
+
+
+def _modelo() -> Pipeline:
+    return make_pipeline(StandardScaler(), LogisticRegression(C=0.5, max_iter=2000))
+
+
+def _metricas(y: np.ndarray, puntaje: np.ndarray) -> dict:
+    if len(np.unique(y)) < 2:
+        return {"auc": None, "auc_pr": None}
+    return {"auc": round(float(roc_auc_score(y, puntaje)), 3),
+            "auc_pr": round(float(average_precision_score(y, puntaje)), 3)}
+
+
+def _intervalo_auc_pr(y: np.ndarray, p: np.ndarray, semilla: int, n: int = 300) -> list | None:
+    rng = np.random.default_rng(semilla)
+    valores = []
+    for _ in range(n):
+        i = rng.integers(0, len(y), len(y))
+        if len(np.unique(y[i])) == 2:
+            valores.append(average_precision_score(y[i], p[i]))
+    return [round(float(np.percentile(valores, q)), 3) for q in (2.5, 97.5)] if valores else None
+
+
+def validar(f: pd.DataFrame, semilla: int = 42) -> dict:
+    """Métricas del modelo y de la regla simple, con meses posteriores y con hogares nuevos."""
+    d = f.dropna(subset=["mora"]).reset_index(drop=True)
+    X, y = d[VARIABLES].to_numpy(float), d["mora"].to_numpy(int)
+    regla = d["mora_ant1"].to_numpy(float)
+    res: dict = {"facturas": int(len(d)), "hogares": int(d["id_hogar"].nunique()),
+                 "prevalencia_mora": round(float(y.mean()), 3) if len(y) else None}
+
+    periodos = sorted(d["periodo"].unique())
+    if len(periodos) > config.MESES_ENTRENAMIENTO:
+        corte = periodos[config.MESES_ENTRENAMIENTO]
+        ent = (d["periodo"] < corte).to_numpy()
+        if len(np.unique(y[ent])) == 2 and (~ent).any():
+            p = _modelo().fit(X[ent], y[ent]).predict_proba(X[~ent])[:, 1]
+            res["meses_posteriores"] = {
+                "prueba_desde": corte, "facturas_prueba": int((~ent).sum()),
+                "modelo": {**_metricas(y[~ent], p), "brier": round(float(brier_score_loss(y[~ent], p)), 3),
+                           "ic95_auc_pr": _intervalo_auc_pr(y[~ent], p, semilla)},
+                "regla_mes_anterior": _metricas(y[~ent], regla[~ent]),
+            }
+
+    n_grupos = min(5, d["id_hogar"].nunique())
+    if n_grupos >= 2 and len(np.unique(y)) == 2:
+        fuera = np.full(len(y), np.nan)
+        for ent, prueba in GroupKFold(n_splits=n_grupos).split(X, y, d["id_hogar"]):
+            if len(np.unique(y[ent])) == 2:
+                fuera[prueba] = _modelo().fit(X[ent], y[ent]).predict_proba(X[prueba])[:, 1]
+        ok = ~np.isnan(fuera)
+        res["hogares_nuevos"] = {"modelo": _metricas(y[ok], fuera[ok]), "regla_mes_anterior": _metricas(y[ok], regla[ok])}
+    return res
+
+
+def entrenar(f: pd.DataFrame) -> Pipeline | None:
+    d = f.dropna(subset=["mora"])
+    if d["mora"].nunique() < 2:
+        return None
+    return _modelo().fit(d[VARIABLES].to_numpy(float), d["mora"].to_numpy(int))
+
+
+def coeficientes(modelo: Pipeline | None) -> dict:
+    """Coeficientes estandarizados: cuánto sube el riesgo (en log-odds) por una desviación estándar."""
+    if modelo is None:
+        return {}
+    return {v: round(float(c), 3) for v, c in zip(VARIABLES, modelo[-1].coef_[0])}
+
+
+def siguiente(f: pd.DataFrame) -> pd.DataFrame:
+    """Variables de la PRÓXIMA factura de cada hogar, con lo que ya se sabe hoy."""
+    g = f.groupby("id_hogar")
+    ultima = g.tail(1).set_index("id_hogar")
+    s = pd.DataFrame(index=ultima.index)
+    s["mora_ant1"] = ultima["mora"].fillna(0)
+    s["mora_ant2"] = ultima["mora_ant1"]
+    s["n_previas"] = g.size()
+    s["tasa_mora_hist"] = g["mora"].mean().fillna(0)
+    s["dias_mora_prom_hist"] = g["dias_mora"].mean().fillna(0)
+    s["valor_rel"] = 1.0
+    s["kwh_rel"] = 1.0
+    s["pct_subsidio"] = ultima["pct_subsidio"]
+    s["es_prima"] = (ultima["fecha_vencimiento"].dt.month % 12 + 1).isin([6, 12]).astype(float)
+    s["usa_app"] = ultima["usa_app"]
+    s["valor_ref_cop"] = g.tail(3).groupby("id_hogar")["valor_cop"].mean()
+    return s
+
+
+def predecir(modelo: Pipeline | None, sig: pd.DataFrame, alza: float = 0.0) -> pd.Series:
+    """P(mora) de la próxima factura; `alza` sube la factura (escenario de tarifa)."""
+    if modelo is None:
+        return sig["tasa_mora_hist"].rename("prob_mora")
+    X = sig[VARIABLES].assign(valor_rel=sig["valor_rel"] * (1 + alza))
+    return pd.Series(modelo.predict_proba(X.to_numpy(float))[:, 1], index=sig.index, name="prob_mora")

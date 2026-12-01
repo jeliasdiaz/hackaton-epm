@@ -6,7 +6,7 @@ Equipo: José Elías Díaz Marín y Yader Alejandro Vega Sabogal.
 
 ## Qué hace
 
-1. **Perfiles de consumo:** lee cómo y cuándo consume cada hogar, agrupando sus días de consumo (modelo no supervisado). Estima su consumo permanente y las señales de sus usos: permanente, iluminación, alta potencia y motores.
+1. **Perfiles de consumo:** lee cómo y cuándo consume cada hogar, agrupando la forma promedio de sus semanas de consumo (modelo no supervisado). Estima su consumo permanente y las señales de sus usos: permanente, iluminación, alta potencia y motores.
 2. **Salud de pago:** estima la probabilidad de mora de la próxima factura (modelo supervisado, validado con meses posteriores y con hogares que el modelo no vio).
 3. **ICE:** un puntaje de 0 a 100 por hogar, con subíndices interpretables y pesos justificados por el impacto de cada palanca.
 4. **Portafolio sugerido:** hasta 3 productos por hogar, cada uno con la señal de consumo que lo origina y su ahorro en kWh y pesos.
@@ -43,8 +43,8 @@ uv run python -m ice.pipeline --datos data/raw      # resultados en salidas/real
 ice/            paquete: carga, calidad, variables, perfiles, usos, pago, índice, portafolio, El Niño
 tests/          pruebas sobre datos sintéticos
 docs/           planteamiento y plan de trabajo
-app/            dashboard (Streamlit, local)
-notebooks/      notebook de punta a punta
+app/            dashboard (Streamlit, local) · por construir
+notebooks/      notebook de punta a punta · por construir
 ```
 
 ## Uso de IA

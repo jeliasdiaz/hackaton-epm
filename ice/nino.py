@@ -1,0 +1,74 @@
+"""Estrategia ante El Niño: plan por hogar y aporte de todos los clientes, por escenarios.
+
+Reglas para que las cifras aguanten a un jurado de generación:
+- nunca una sola cifra: escenarios de adopción (config.ADOPCION);
+- kW en la hora pico de todos a la vez, no picos individuales sumados;
+- GWh con horizonte explícito (meses del episodio);
+- sin la cifra real de clientes de EPM, todo se reporta por cada 100.000 hogares.
+"""
+from __future__ import annotations
+
+import pandas as pd
+
+from ice import config, pago
+
+GRAVEDAD = 9.81
+DENSIDAD_AGUA = 1000.0
+
+
+def agua_m3(gwh: float) -> float:
+    """Agua que se queda en el embalse: V = E / (ρ·g·H·η)."""
+    julios = gwh * 1e6 * 3.6e6
+    return julios / (DENSIDAD_AGUA * GRAVEDAD * config.CAIDA_M * config.EFICIENCIA_TURBINA)
+
+
+def plan_por_hogar(recs: pd.DataFrame, hogares: pd.Index) -> pd.DataFrame:
+    p = recs.groupby("id_hogar").agg(kwh_mes=("kwh_mes", "sum"), kw_punta=("kw_punta", "sum"),
+                                     cop_mes=("cop_cliente_mes", "sum"), productos=("nombre", " · ".join))
+    p = p.reindex(hogares)
+    return p.fillna({"kwh_mes": 0.0, "kw_punta": 0.0, "cop_mes": 0.0, "productos": ""})
+
+
+def escenarios(plan: pd.DataFrame, estrato: pd.Series) -> tuple[pd.DataFrame, str]:
+    """MW evitados en punta, GWh ahorrados y agua, por escenario de adopción."""
+    df = plan.join(estrato.rename("estrato")).assign(estrato=lambda d: d["estrato"].astype("Float64").fillna(-1))
+    if config.CLIENTES_EPM_POR_ESTRATO:
+        clientes = pd.Series(config.CLIENTES_EPM_POR_ESTRATO, dtype=float)
+        base = "clientes residenciales de EPM, reponderados por estrato"
+    else:
+        total = config.CLIENTES_EPM_TOTAL or config.HOGARES_REFERENCIA
+        clientes = df["estrato"].value_counts(normalize=True) * total
+        base = ("clientes residenciales de EPM" if config.CLIENTES_EPM_TOTAL
+                else f"por cada {config.HOGARES_REFERENCIA:,} hogares (falta la cifra de clientes de EPM)".replace(",", "."))
+    medias = df.groupby("estrato")[["kwh_mes", "kw_punta"]].mean().reindex(clientes.index)
+    medias = medias.fillna(df[["kwh_mes", "kw_punta"]].mean())   # estratos sin hogares en la muestra
+    filas = []
+    for a in config.ADOPCION:
+        mw = float((clientes * medias["kw_punta"]).sum() * a / 1000)
+        gwh = float((clientes * medias["kwh_mes"]).sum() * config.MESES_EPISODIO * a / 1e6)
+        m3 = agua_m3(gwh)
+        filas.append({"adopcion": a, "hogares_que_adoptan": round(float(clientes.sum()) * a),
+                      "mw_evitados_punta": round(mw, 2), "gwh_ahorrados": round(gwh, 3),
+                      "agua_m3": round(m3), "piscinas_olimpicas": round(m3 / config.PISCINA_OLIMPICA_M3)})
+    return pd.DataFrame(filas), base
+
+
+def riesgo_tarifario(modelo, sig: pd.DataFrame, f: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Hogares en riesgo con cada alza: su P(mora) llega al doble de la mora promedio, o la factura
+    nueva queda muy por encima de la más alta que han pagado a tiempo (señal de capacidad de pago).
+
+    El margen evita confundir riesgo con inflación: las facturas recientes casi siempre son las más altas.
+    """
+    umbral = min(0.9, config.FACTOR_RIESGO_PREVALENCIA * float(f["mora"].mean()))
+    max_a_tiempo = f[f["mora"] == 0].groupby("id_hogar")["valor_cop"].max().reindex(sig.index).fillna(0)
+    detalle, resumen = {}, []
+    for alza in config.ALZAS_TARIFA:
+        p = pago.predecir(modelo, sig, alza)
+        nuevo = sig["valor_ref_cop"] * (1 + alza)
+        riesgo = (p >= umbral) | (nuevo > max_a_tiempo * (1 + config.MARGEN_CAPACIDAD))
+        etiqueta = f"{alza:.0%}"
+        detalle[f"prob_mora_alza_{etiqueta}"] = p.round(3)
+        detalle[f"en_riesgo_alza_{etiqueta}"] = riesgo
+        resumen.append({"alza_tarifa": alza, "hogares_en_riesgo": int(riesgo.sum()),
+                        "pct_hogares": round(float(riesgo.mean()), 3)})
+    return pd.DataFrame(detalle), pd.DataFrame(resumen)

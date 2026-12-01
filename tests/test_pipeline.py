@@ -1,0 +1,49 @@
+"""Proceso de punta a punta y protección de los datos reales."""
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+from ice import nino, pipeline
+
+RAIZ = Path(__file__).resolve().parents[1]
+HOOK = RAIZ / ".claude" / "hooks" / "bloquear-datos-reales.py"
+
+
+def test_punta_a_punta(tablas, tmp_path):
+    r = pipeline.correr_tablas(tablas, tmp_path, verbose=False)
+    for archivo in ("tabla_ice.csv", "recomendaciones.csv", "nino_escenarios.csv", "riesgo_tarifario.csv",
+                    "usos_hogar.csv", "segmentos.csv", "resumen.json", "calidad.json"):
+        assert (tmp_path / archivo).exists(), archivo
+    resumen = json.loads((tmp_path / "resumen.json").read_text())
+    assert resumen["usos_coherencia"]["componentes_negativos"] == 0
+    esc = resumen["nino"]["escenarios"]
+    assert [e["adopcion"] for e in esc] == sorted(e["adopcion"] for e in esc)
+    assert esc[0]["mw_evitados_punta"] <= esc[-1]["mw_evitados_punta"]   # más adopción, más MW
+    assert r["ice"]["min"] >= 0 and r["ice"]["max"] <= 100
+
+
+def test_agua_por_gwh():
+    """1 GWh con 600 m de caída y 90 % de eficiencia ≈ 680 mil m³."""
+    assert 670_000 < nino.agua_m3(1.0) < 690_000
+
+
+def _hook(payload: dict) -> int:
+    return subprocess.run([sys.executable, str(HOOK)], input=json.dumps(payload), text=True,
+                          capture_output=True).returncode
+
+
+def test_hook_bloquea_los_datos_reales():
+    real = "data/" + "raw/consumo.csv"          # armado por partes para no disparar el hook al editar
+    salida_real = "salidas/" + "real/tabla_ice.csv"
+    assert _hook({"tool_name": "Read", "tool_input": {"file_path": real}}) == 2
+    assert _hook({"tool_name": "Bash", "tool_input": {"command": f"head {real}"}}) == 2
+    assert _hook({"tool_name": "Read", "tool_input": {"file_path": salida_real}}) == 2
+    assert _hook({"tool_name": "Write", "tool_input": {"file_path": real, "content": "x"}}) == 2
+
+
+def test_hook_deja_pasar_lo_demas():
+    assert _hook({"tool_name": "Read", "tool_input": {"file_path": "data/sintetico/ami.csv"}}) == 0
+    assert _hook({"tool_name": "Bash", "tool_input": {"command": "uv run pytest"}}) == 0
+    # escribir código o documentación que MENCIONA la ruta no es leer los datos
+    assert _hook({"tool_name": "Write", "tool_input": {"file_path": "README.md", "content": "data/" + "raw"}}) == 0
