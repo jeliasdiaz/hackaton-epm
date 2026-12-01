@@ -29,6 +29,12 @@ CURVA_PORTAL = np.array([0.19, 0.16, 0.14, 0.13, 0.12, 0.13, 0.16, 0.17, 0.17, 0
 FIN = pd.Timestamp("2026-09-30 23:00")   # mismo periodo que los datos reales: abril 2025 a septiembre 2026
 
 # Códigos y nombres del portafolio real; la señal que atiende cada uno está en config.PRODUCTO_POR_SENAL.
+# Pagos: el logit de pagar tarde y los días de atraso (gamma de forma 2 y escala base + fragilidad × factor).
+# Calibrados a ojo para que haya atrasos frecuentes y una parte de más de 15 días que el modelo pueda separar.
+PAGO_LOGIT_BASE = -2.0
+PAGO_DIAS_BASE = 3.0
+PAGO_DIAS_FRAGILIDAD = 16.0
+
 PORTAFOLIO = [
     ("EFICIENCIA", "Eficiencia energética (diagnóstico energético profundo)"),
     ("SOLAR", "Solar"),
@@ -189,10 +195,11 @@ def _facturacion(h, consumo_mes: pd.Series, tarifa: pd.Series, rng: np.random.Ge
         promedio = np.mean(valores)
         relativo = valor / promedio if promedio > 0 else 1.0   # un mes con solar puede dar factura $0
         prima = vencimiento.month in (6, 12)
-        logit = (-3.0 + 3.5 * h.fragilidad + 1.6 * (relativo - 1) + 1.3 * mora_anterior
+        # Pagar tarde es común; atrasarse más de 15 días se concentra en los hogares frágiles.
+        logit = (PAGO_LOGIT_BASE + 3.5 * h.fragilidad + 1.6 * (relativo - 1) + 1.3 * mora_anterior
                  - 0.7 * prima - 0.4 * h.usa_app + rng.normal(0, 0.5))
         tarde = rng.random() < 1 / (1 + np.exp(-logit))
-        dias = int(rng.gamma(2, 4 + 10 * h.fragilidad)) + 1 if tarde else -int(rng.integers(0, 12))
+        dias = int(rng.gamma(2, PAGO_DIAS_BASE + PAGO_DIAS_FRAGILIDAD * h.fragilidad)) + 1 if tarde else -int(rng.integers(0, 12))
         facturas.append({
             "id_hogar": h.id_hogar, "periodo": str(periodo), "fecha_emision": emision.date(),
             "fecha_vencimiento": vencimiento.date(), "kwh_facturado": round(kwh * rng.normal(1, 0.01), 1),

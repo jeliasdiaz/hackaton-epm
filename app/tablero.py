@@ -685,7 +685,8 @@ with pestanas[7]:
     st.subheader("Supuestos por confirmar ⚠️")
     supuestos = pd.DataFrame([
         ("Hora pico", f"{min(config.HORAS_PUNTA)}:00 a {max(config.HORAS_PUNTA) + 1}:00", "Confirmar con EPM"),
-        ("Mora", f"más de {config.MORA_DIAS_UMBRAL} días de atraso", "Decisión del equipo; ver el gráfico de arriba"),
+        ("Mora", f"más de {config.MORA_DIAS_UMBRAL} días de atraso", "Decidido (1 dic); se revisa con la respuesta del foro"),
+        ("Corte de riesgo alto", f"P(mora) de {pct(config.UMBRAL_RIESGO_PRODUCTO)} o más", "Decidido (1 dic): donde empieza el cuarto de más riesgo"),
         ("Consumo de subsistencia", f"{config.CONSUMO_SUBSISTENCIA_KWH} kWh/mes", "Municipios a 1.000 msnm o más"),
         ("Duración del episodio de El Niño", f"{config.MESES_EPISODIO} meses", "Supuesto"),
         ("Base para escalar", r.resumen.get("nino", {}).get("base", ""), "Pedir a EPM"),

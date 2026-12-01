@@ -32,7 +32,9 @@ UMBRAL_DUCHA_DIAS = 0.30         # fracción de días con pico en la mañana par
 UMBRAL_MOTOR_HORAS_SEMANA = 2.5  # horas de motor por semana para marcar lavado frecuente
 
 # --- Pago ------------------------------------------------------------------------------
-MORA_DIAS_UMBRAL = 0             # mora = días de mora > umbral ⚠️ con 0, el 52 % de las facturas reales es "mora"
+MORA_DIAS_UMBRAL = 15            # mora = más de 15 días de atraso. Decisión del equipo (1 dic): con cualquier atraso,
+                                 # la mora mide la costumbre de pagar unos días tarde; con 15 días, el modelo le gana
+                                 # a la regla simple en meses posteriores y en hogares nuevos. Se revisa con el foro.
 UMBRALES_MORA_A_COMPARAR = (0, 15, 30, 60)   # el pipeline muestra prevalencia y desempeño con cada uno
 MESES_ENTRENAMIENTO = 12         # validación temporal: entrena con los primeros 12 periodos
 # Formato de EPM (diccionario de datos de la hackatón)
@@ -60,7 +62,9 @@ SENSIBILIDAD_PESOS = 0.20        # se mueven los pesos ±20 % para ver si cambia
 
 # --- Portafolio ------------------------------------------------------------------------
 VALOR_KW_PUNTA_COP_MES = 20_000  # ⚠️ valor para EPM de 1 kW menos en punta, por mes
-UMBRAL_RIESGO_PRODUCTO = 0.30    # P(mora) desde la que el hogar es de riesgo alto ⚠️ decisión del equipo (tablero: Rigor)
+UMBRAL_RIESGO_PRODUCTO = 0.25    # P(mora) desde la que el hogar es de riesgo alto. Decisión del equipo (1 dic): con mora
+                                 # de más de 15 días, el modelo separa el cuarto de facturas de más riesgo y ese cuarto
+                                 # empieza cerca de 25 % (ver la calibración y los cortes que imprime el pipeline)
 MAX_PRODUCTOS = 3
 # Matriz señal → producto, con los códigos del portafolio real. ⚠️ Propuesta: la valida José.
 # Política por grupo:

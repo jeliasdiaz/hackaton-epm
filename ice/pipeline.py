@@ -133,7 +133,7 @@ def correr_tablas(tablas: dict[str, pd.DataFrame], salida: Path | str, semilla: 
         "usos_coherencia": coherencia,
         "usos_participacion_promedio": usos_hogar[[f"pct_{c}" for c in usos.COMPONENTES]].mean().round(3).to_dict(),
         "pago": met_pago,
-        "ice": {"pesos": pesos.to_dict(), "mediana": float(tabla_ice["ice"].median()),
+        "ice": {"pesos": pesos.to_dict(), "mediana": round(float(tabla_ice["ice"].median()), 1),
                 "min": float(tabla_ice["ice"].min()), "max": float(tabla_ice["ice"].max()),
                 "kendall_tau_minimo_sensibilidad": round(tau_min, 3)},
         "portafolio": recomendaciones["nombre"].value_counts().to_dict(),

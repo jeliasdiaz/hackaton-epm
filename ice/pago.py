@@ -151,7 +151,7 @@ def _calibracion(y: np.ndarray, p: np.ndarray, grupos: int = 4) -> list[dict]:
     return filas
 
 
-def _umbral_alto(y: np.ndarray, p: np.ndarray, umbrales=(0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9)) -> list[dict]:
+def _umbral_alto(y: np.ndarray, p: np.ndarray, umbrales=(0.1, 0.2, 0.25, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9)) -> list[dict]:
     """Si se llama "alta" a P(mora) ≥ umbral: qué parte de las facturas se marca, cuántas de las marcadas
     cayeron en mora (precisión) y cuántas de las que cayeron en mora se marcaron (exhaustividad)."""
     filas = []
@@ -221,7 +221,7 @@ def comparar_umbrales(facturas: pd.DataFrame, pagos: pd.DataFrame, hogares: pd.D
         if modelo is not None:
             p = predecir(modelo, siguiente(f))
             fila["hogares_total"] = int(len(p))
-            fila["hogares_desde"] = {str(c): int((p >= c).sum()) for c in (0.1, 0.2, 0.3, 0.4, 0.5, 0.6)}
+            fila["hogares_desde"] = {str(c): int((p >= c).sum()) for c in (0.1, 0.2, 0.25, 0.3, 0.4, 0.5, 0.6)}
         filas.append(fila)
     return filas
 

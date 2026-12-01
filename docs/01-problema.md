@@ -117,7 +117,8 @@ Dos advertencias:
 | ICE | 0 a 100. Alto = hogar eficiente, poco concentrado en la hora pico y al día con sus pagos. Bajo = más oportunidad de mejora |
 | Consumo permanente (carga base) | Percentil 10 del consumo horario entre 1 y 5 a. m. de cada ventana de 30 días; se toma la mediana de las ventanas y se expresa en W |
 | Hora pico (punta) | 18:00–21:59 ⚠️ confirmar con EPM |
-| Mora | Factura con más de N días de atraso. ⚠️ Decisión pendiente del equipo: con cualquier atraso (N = 0), la mora mide la costumbre de pagar tarde, no el riesgo de dejar de pagar. La propuesta es N = 30 (más de un ciclo sin pagar). El pipeline compara el modelo con la regla simple para N = 0, 15, 30 y 60 |
+| Mora | Factura con **más de 15 días** de atraso (decidido el 1 de diciembre; se revisa con la respuesta del foro). Con cualquier atraso, la mora mide la costumbre de pagar unos días tarde, no el riesgo de dejar de pagar. Con 15 días, el modelo le gana a la regla simple en meses posteriores y en hogares nuevos; con 30 o 60, pierde en hogares nuevos o tiene muy pocos casos. El pipeline compara las cuatro definiciones |
+| Riesgo alto | P(mora) de **25 % o más** (decidido el 1 de diciembre). Con mora de más de 15 días, el modelo separa el cuarto de facturas de más riesgo, y ese cuarto empieza cerca de 25 %. Los porcentajes del modelo se leen como un orden, no como una probabilidad literal: la calibración muestra que los comprime hacia el medio |
 | Factura sin desenlace | Vence después del corte, o sigue abierta sin haber pasado el umbral: todavía no se sabe si cae en mora, y el modelo no la usa para entrenar |
 | Mes de consumo de una factura | El de unos 18 días antes de su emisión; luego se asigna en orden dentro de cada hogar |
 | Segmento energético | Grupo del hogar según su mezcla de tipos de día, su nivel de consumo y su carga base |
@@ -193,7 +194,7 @@ Con 22 hogares, meter estrato o zona como variables de un modelo produce "efecto
 |---|---|---|
 | Solo 22 hogares | Agrupaciones, modelos y comparaciones inestables; dos jurados son científicos de datos | Agrupar ~1.500 semanas-hogar, modelar ~400 facturas, ICE con umbrales fijos |
 | El modelo de mora "ve el futuro" | Métricas infladas que se caen en la final | Cada factura solo usa lo que se sabía al emitirla: los días de atraso de las anteriores se cuentan hasta esa fecha, y una abierta que no ha pasado el umbral no cuenta. Hay una prueba automática que lo verifica |
-| Definición de mora | Con cualquier atraso, casi todos los hogares están "en mora" y el modelo mide costumbre, no riesgo | Elegir el umbral con la tabla del pipeline y preguntarlo en el foro ⚠️ |
+| Definición de mora | Con cualquier atraso, casi todos los hogares están "en mora" y el modelo mide costumbre, no riesgo | Más de 15 días, elegido con la calibración y los cortes que imprime el pipeline; se pregunta en el foro |
 | Perfiles inestables | Los hogares tienen casi la misma forma de día: los grupos cambian con otra muestra | No apoyar el pitch en ellos; ⚠️ propuesta: segmentar por nivel, carga base y tendencia |
 | Representatividad | 22 hogares no son EPM, y el estrato no varía en la muestra | Escenarios y rangos, decir para qué tipo de hogar valen las cifras |
 | Datos por hora para señales de uso | Una ducha de 10 minutos se diluye en la hora | Hablar de "señales", no de aparatos; probar en sintéticos; usar la corriente si es máxima |

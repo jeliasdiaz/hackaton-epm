@@ -27,7 +27,7 @@ Cronograma, reparto y preguntas para la organización. Se actualiza a medida que
 - Notebook de punta a punta sobre los sintéticos (`notebooks/ice_de_punta_a_punta.ipynb`).
 
 **Decisiones pendientes:**
-1. **Definición de mora y corte de riesgo alto.** El pipeline imprime, con cada definición, qué tanto acierta cada corte y cuántos hogares irían a prepago. Con los reales, "más de 15 días" le gana a la regla simple en las dos validaciones. Hoy: más de 0 días y corte de 30 %.
+1. ~~Definición de mora y corte de riesgo alto.~~ **Decidido:** mora = más de 15 días y riesgo alto = P(mora) de 25 % o más. Se revisa si EPM responde otra definición en el foro (pregunta 1): es una línea en `config.py`.
 2. **Matriz señal → producto** con la nueva política (`config.PRODUCTO_POR_SENAL`). La valida José.
 3. **Peso de la hora pico en el ICE** (5 %): es la palanca de El Niño.
 4. **Vigencia de la Resolución CREG 101 120 de 2026** (factor 1,30 del exceso en prepago).
