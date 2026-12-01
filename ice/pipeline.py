@@ -199,16 +199,26 @@ def imprimir(r: dict, salida: Path) -> None:
         print("¿Es creíble la probabilidad? (facturas que el modelo no vio; predicho → ocurrió):",
               " · ".join(f"{c['desde']:.0%}–{c['hasta']:.0%}: {c['predicho']:.0%} → {c['observado']:.0%} ({c['facturas']} fact.)"
                          for c in prueba["calibracion"]))
-        print("Si se llama alta a P(mora) desde… (marcadas · precisión · cobertura):")
-        for u in prueba["umbral_alto"]:
-            if u["pct_marcadas"]:
-                print(f"  {u['umbral']:.0%}: marca el {u['pct_marcadas']:.0%} de las facturas · de esas, {u['precision']:.0%} "
-                      f"cayeron en mora · atrapa el {u['exhaustividad']:.0%} de la mora")
     print("Según la definición de mora (AUC modelo / regla):")
     for u in g["por_umbral"]:
         pruebas = " · ".join(f"{n.replace('_', ' ')} {u[n]['modelo_auc']} / {u[n]['regla_auc']}"
                              for n in ("meses_posteriores", "hogares_nuevos") if n in u) or "muy pocos casos para validar"
         print(f"  más de {u['umbral_dias']} días → {u['prevalencia']:.0%} de las facturas · {pruebas}")
+    print("Para elegir el corte de riesgo alto, con cada definición de mora (facturas que el modelo no vio):")
+    for u in g["por_umbral"]:
+        if not u.get("umbral_alto") or not u.get("hogares_desde"):
+            continue
+        actual = " ← la de hoy" if u["umbral_dias"] == config.MORA_DIAS_UMBRAL else ""
+        print(f"  mora = más de {u['umbral_dias']} días{actual}:")
+        lineas = [a for a in u["umbral_alto"] if u["hogares_desde"].get(str(a["umbral"])) is not None and a["pct_marcadas"]]
+        if not lineas:
+            print("    ningún corte marca facturas: con esta definición, la mora es muy rara para elegir un corte")
+        for a in lineas:
+            hogares = u["hogares_desde"][str(a["umbral"])]
+            corte = " ← corte de hoy" if a["umbral"] == config.UMBRAL_RIESGO_PRODUCTO and actual else ""
+            print(f"    desde {a['umbral']:.0%}: {hogares} de {u['hogares_total']} hogares a prepago · marca el "
+                  f"{a['pct_marcadas']:.0%} de las facturas · {a['precision']:.0%} de las marcadas cayó en mora · "
+                  f"atrapa el {a['exhaustividad']:.0%} de la mora{corte}")
     i = r["ice"]
     print("\n== ICE ==")
     print("Pesos:", ", ".join(f"{indice.NOMBRES[k]} {v:.0%}" for k, v in i["pesos"].items()))

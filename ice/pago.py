@@ -199,12 +199,23 @@ def comparar_umbrales(facturas: pd.DataFrame, pagos: pd.DataFrame, hogares: pd.D
     modelo le gana a la regla simple (repite lo último que se sabía). Sirve para elegir la definición."""
     filas = []
     for u in umbrales or config.UMBRALES_MORA_A_COMPARAR:
-        v = validar(tabla_facturas(facturas, pagos, hogares, umbral=u), semilla)
+        f = tabla_facturas(facturas, pagos, hogares, umbral=u)
+        v = validar(f, semilla)
         fila = {"umbral_dias": u, "prevalencia": v["prevalencia_mora"]}
         for prueba in ("meses_posteriores", "hogares_nuevos"):
             if prueba in v:
                 fila[prueba] = {"modelo_auc": v[prueba]["modelo"]["auc"],
                                 "regla_auc": v[prueba]["regla_simple"]["auc"]}
+        # Para elegir el corte de riesgo alto con esta definición: qué tanto acierta cada corte (facturas que
+        # el modelo no vio) y cuántos hogares quedarían hoy desde ese corte (los que irían a prepago)
+        alto = next((v[n]["umbral_alto"] for n in ("meses_posteriores", "hogares_nuevos") if v.get(n, {}).get("umbral_alto")), None)
+        if alto:
+            fila["umbral_alto"] = alto
+        modelo = entrenar(f)
+        if modelo is not None:
+            p = predecir(modelo, siguiente(f))
+            fila["hogares_total"] = int(len(p))
+            fila["hogares_desde"] = {str(c): int((p >= c).sum()) for c in (0.1, 0.2, 0.3, 0.4, 0.5, 0.6)}
         filas.append(fila)
     return filas
 
