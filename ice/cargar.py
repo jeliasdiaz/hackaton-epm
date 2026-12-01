@@ -4,7 +4,8 @@ Primer paso con los datos reales (lo corre el equipo, no Claude):
 
     uv run python -m ice.cargar data/raw --describir
 
-Imprime solo metadatos: archivos, filas, columnas, tipos, % de vacíos y rango de fechas.
+Imprime solo metadatos: archivos, filas, columnas, tipos, % de vacíos, cuántos valores
+distintos tiene cada columna y rango de fechas.
 Con esa salida se llena MAPEO_REAL.
 """
 from __future__ import annotations
@@ -43,32 +44,42 @@ def leer_csv(ruta: Path, **kwargs) -> pd.DataFrame:
     return pd.read_csv(ruta, low_memory=False, **_formato(ruta), **kwargs)
 
 
+def _rango_fechas(s: pd.Series) -> str:
+    """Si la columna parece de fechas (mirando 2.000 valores), devuelve su rango en todo el archivo."""
+    s = s.dropna()
+    if s.empty or pd.api.types.is_numeric_dtype(s):
+        return ""
+    texto = s.astype(str)
+    if pd.to_datetime(texto.head(2_000), errors="coerce", format="mixed", utc=True).notna().mean() <= 0.9:
+        return ""
+    fechas = pd.to_datetime(texto, errors="coerce", format="mixed", utc=True)
+    return f" · fechas de {fechas.min():%Y-%m-%d} a {fechas.max():%Y-%m-%d}"
+
+
 def describir(ruta: Path | str) -> None:
-    """Imprime solo metadatos de cada CSV. Es lo que se le puede pegar a Claude."""
+    """Imprime solo metadatos de cada CSV, leído completo. Es lo que se le puede pegar a Claude."""
     ruta = Path(ruta)
     archivos = sorted(ruta.rglob("*.csv"))
     print(f"{len(archivos)} CSV en {ruta}/ (solo metadatos)\n")
     for archivo in archivos:
-        fmt = _formato(archivo)
-        muestra = leer_csv(archivo, nrows=20_000)
-        with open(archivo, encoding=fmt["encoding"], errors="ignore") as f:
-            filas = sum(1 for _ in f) - 1
-        print(f"{archivo.relative_to(ruta)}: {filas:,} filas · {muestra.shape[1]} columnas · "
+        nombre = archivo.relative_to(ruta)
+        try:
+            fmt = _formato(archivo)
+            df = leer_csv(archivo)
+        except Exception as e:   # sigue con los demás archivos
+            print(f"{nombre}: no se pudo leer ({type(e).__name__}: {str(e)[:150]})\n")
+            continue
+        print(f"{nombre}: {len(df):,} filas · {df.shape[1]} columnas · "
               f"separador '{fmt['sep']}' · {fmt['encoding']}")
-        for col in muestra.columns:
-            s = muestra[col]
-            extra = ""
-            if not pd.api.types.is_numeric_dtype(s):
-                fechas = pd.to_datetime(s, errors="coerce", format="mixed")
-                if fechas.notna().mean() > 0.9:
-                    extra = f" · fechas de {fechas.min():%Y-%m-%d} a {fechas.max():%Y-%m-%d} (muestra)"
-                else:
-                    extra = f" · {s.nunique()} valores distintos (muestra)"
-            print(f"  - {col}: {s.dtype} · {s.isna().mean():.0%} vacíos{extra}")
+        for col in df.columns:
+            s = df[col]
+            print(f"  - {col}: {s.dtype} · {s.isna().mean():.1%} vacíos · "
+                  f"{s.nunique():,} valores distintos{_rango_fechas(s)}")
         print()
-    otros = sorted(p.name for p in ruta.rglob("*") if p.is_file() and p.suffix.lower() != ".csv")
+    otros = sorted(str(p.relative_to(ruta)) for p in ruta.rglob("*")
+                   if p.is_file() and p.suffix.lower() != ".csv")
     if otros:
-        print("Otros archivos:", ", ".join(otros))
+        print("Otros archivos (no se abren):", ", ".join(otros))
 
 
 def cargar(ruta: Path | str) -> dict[str, pd.DataFrame]:

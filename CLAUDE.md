@@ -8,7 +8,7 @@ Hackatón Innóvate Grupo EPM 2026 (1 al 4 de diciembre). Reto: Índice de Compo
 
 Los términos de la hackatón (§13) dicen: *"No se autoriza ingresar datos reservados suministrados por EPM en servicios externos sin aprobación expresa."* Claude es un servicio externo.
 
-- **Nunca** leer, listar contenido, buscar ni publicar nada en `data/raw/` (CSV reales) ni en `salidas/real/` (resultados calculados con ellos). Un hook y reglas deny en `.claude/settings.json` lo bloquean, pero la regla vale aunque fallen.
+- **Nunca** leer, listar contenido, buscar ni publicar nada en `data/` ni en `salidas/`, salvo `data/sintetico/`, `data/externos/` y `salidas/sintetico/`. Los CSV reales van en `data/raw/` y sus resultados en `salidas/real/`, pero la regla cubre cualquier otra carpeta. Un hook (lista blanca) y reglas deny en `.claude/settings.json` lo bloquean, pero la regla vale aunque fallen.
 - Claude trabaja y prueba todo sobre `data/sintetico/`, generado con `ice.sintetico`.
 - Lo real lo corre el equipo en su máquina y le pega a Claude solo metadatos. **Regla corta:** si lo mostrarían en el video de YouTube, se puede pegar; si es una fila del CSV, no.
   - Sí: nombres de columnas, tipos, conteos, % de vacíos, checks pass/fail, trazas de error sin valores, métricas del modelo y agregados de toda la muestra.

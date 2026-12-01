@@ -2,7 +2,7 @@
 import pandas as pd
 
 from ice import calidad, sintetico
-from ice.cargar import normalizar
+from ice.cargar import describir, normalizar
 from ice.esquema import ESQUEMA
 
 
@@ -45,3 +45,16 @@ def test_facturas_cuadran_con_el_medidor(tablas, ami_limpio):
     assert r["conciliacion"]["error_mediano"] < 0.05
     assert isinstance(r["ami"]["desde"], str)
     assert pd.Timestamp(r["ami"]["hasta"]) > pd.Timestamp(r["ami"]["desde"])
+
+
+def test_describir_lee_todo_y_no_muestra_valores(tmp_path, capsys):
+    t = sintetico.generar_tablas(16, 3, semilla=1)
+    for nombre in ("ami", "facturas"):
+        t[nombre].to_csv(tmp_path / f"{nombre}.csv", index=False)
+    describir(tmp_path)
+    salida = capsys.readouterr().out
+    assert len(t["ami"]) > 20_000                   # más filas que la muestra que se leía antes
+    hogares = t["ami"]["id_hogar"].nunique()        # algunos hogares no alcanzan a tener historia en 3 meses
+    assert f"id_hogar: str · 0.0% vacíos · {hogares} valores distintos" in salida   # cuenta con el archivo completo
+    assert "no se pudo leer" not in salida
+    assert not any(i in salida for i in t["ami"]["id_hogar"].unique())   # ningún identificador de hogar

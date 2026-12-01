@@ -23,10 +23,15 @@ def _guardar_json(datos: dict, ruta: Path) -> None:
     ruta.write_text(json.dumps(datos, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
 
 
+def origen(datos: Path | str) -> str:
+    """Solo data/sintetico cuenta como sintético. Cualquier otra carpeta se trata como real y sus
+    resultados van a salidas/real/, que Claude no lee, sin importar dónde se descompriman los datos."""
+    return "sintetico" if "sintetico" in Path(datos).parts else "real"
+
+
 def correr(datos: Path | str, salida: Path | str | None = None, semilla: int = 42, verbose: bool = True) -> dict:
     datos = Path(datos)
-    origen = "real" if "raw" in datos.parts else "sintetico"
-    salida = Path(salida) if salida else Path("salidas") / origen
+    salida = Path(salida) if salida else Path("salidas") / origen(datos)
     return correr_tablas(cargar(datos), salida, semilla, verbose)
 
 

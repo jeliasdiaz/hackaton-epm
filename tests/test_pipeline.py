@@ -40,10 +40,23 @@ def test_hook_bloquea_los_datos_reales():
     assert _hook({"tool_name": "Bash", "tool_input": {"command": f"head {real}"}}) == 2
     assert _hook({"tool_name": "Read", "tool_input": {"file_path": salida_real}}) == 2
     assert _hook({"tool_name": "Write", "tool_input": {"file_path": real, "content": "x"}}) == 2
+    # lista blanca: los reales quedan bloqueados aunque caigan en otra carpeta
+    otra = "data/" + "original/consumo.csv"
+    assert _hook({"tool_name": "Read", "tool_input": {"file_path": otra}}) == 2
+    assert _hook({"tool_name": "Bash", "tool_input": {"command": "ls data/" + "*"}}) == 2
+    assert _hook({"tool_name": "Bash", "tool_input": {"command": "cat Data/" + "Raw/x.csv"}}) == 2
 
 
 def test_hook_deja_pasar_lo_demas():
     assert _hook({"tool_name": "Read", "tool_input": {"file_path": "data/sintetico/ami.csv"}}) == 0
+    assert _hook({"tool_name": "Read", "tool_input": {"file_path": "data/externos/temperatura_medellin.csv"}}) == 0
+    assert _hook({"tool_name": "Read", "tool_input": {"file_path": "salidas/sintetico/tabla_ice.csv"}}) == 0
     assert _hook({"tool_name": "Bash", "tool_input": {"command": "uv run pytest"}}) == 0
     # escribir código o documentación que MENCIONA la ruta no es leer los datos
     assert _hook({"tool_name": "Write", "tool_input": {"file_path": "README.md", "content": "data/" + "raw"}}) == 0
+
+
+def test_solo_lo_sintetico_se_trata_como_sintetico():
+    assert pipeline.origen("data/sintetico") == "sintetico"
+    assert pipeline.origen("data/" + "original") == "real"    # sus resultados no caen en la carpeta sintética
+    assert pipeline.origen("data/" + "raw") == "real"
