@@ -60,19 +60,70 @@ SENSIBILIDAD_PESOS = 0.20        # se mueven los pesos ±20 % para ver si cambia
 
 # --- Portafolio ------------------------------------------------------------------------
 VALOR_KW_PUNTA_COP_MES = 20_000  # ⚠️ valor para EPM de 1 kW menos en punta, por mes
-UMBRAL_RIESGO_PRODUCTO = 0.30    # P(mora) desde la que se ofrecen productos de pago
+UMBRAL_RIESGO_PRODUCTO = 0.30    # P(mora) desde la que el hogar es de riesgo alto ⚠️ decisión del equipo (tablero: Rigor)
 MAX_PRODUCTOS = 3
 # Matriz señal → producto, con los códigos del portafolio real. ⚠️ Propuesta: la valida José.
+# Política por grupo:
+# - Riesgo alto (P(mora) ≥ UMBRAL_RIESGO_PRODUCTO): prepago con crédito + eficiencia, siempre primero; nada solar.
+# - Riesgo bajo y potencial solar alto: paneles. Con batería si consume más de noche (la batería lleva el sol
+#   a la hora pico); sin batería si consume más de día.
+# - Riesgo bajo y potencial solar bajo: solar comunitaria (sin instalar nada).
 PRODUCTO_POR_SENAL = {
     "carga_base_alta": "EFICIENCIA",         # el diagnóstico encuentra la nevera vieja o lo que queda prendido
     "noche_alta": "EFICIENCIA",              # iluminación y TV
     "picos_alta_potencia": "EPM_A_TU_PUERTA",  # pasar ducha o calentador eléctrico a gas (gasodomésticos)
     "motores_reactiva": "EPM_A_TU_PUERTA",   # mantenimiento de lavadora y otros motores
-    "punta_concentrada": "SOLAR_COMUNITARIA",  # respuesta de la demanda: correr consumo fuera de la punta
-    "consumo_diurno": "SOLAR",               # consume cuando el sol produce
+    "solar_de_dia": "SOLAR",                 # potencial alto, paga bien y consume más cuando el sol produce
+    "solar_de_noche": "SOLAR_BATERIAS",      # potencial alto, paga bien y consume más de noche
     "excedente_solar": "SOLAR_BATERIAS",     # ya tiene paneles: guardar el sol del día para la noche
-    "riesgo_mora": "PREPAGO",                # controlar el gasto
+    "solar_sin_instalar": "SOLAR_COMUNITARIA",  # potencial bajo y paga bien: planta solar virtual y respuesta de la demanda
+    "riesgo_mora": "PREPAGO",                # prepago con crédito (ice/prepago.py)
+    "prepago_acompanado": "EFICIENCIA",      # acompaña el prepago: diagnóstico si se queda sin saldo
 }
+PAQUETE_RIESGO = ("riesgo_mora", "prepago_acompanado")   # van primero en el plan de los hogares de riesgo alto
+# Los hogares NO tienen hoy estos productos: se sugiere qué ofrecerles. El portafolio no trae ahorros ni
+# costos de referencia, así que lo que sigue son supuestos nuestros ⚠️ (pregunta 5 del foro).
+# Desde cuándo se marca cada señal (la carga base usa UMBRAL_BASE_ALTA_W y el riesgo, UMBRAL_RIESGO_PRODUCTO):
+UMBRAL_SENAL = {
+    "noche_alta": 12.0,              # kWh/mes de iluminación y TV
+    "picos_alta_potencia": 10.0,     # kWh/mes en picos (o ducha detectada)
+    "motores_reactiva": 6.0,         # kWh/mes de motores (o lavado frecuente)
+    "excedente_solar": 10.0,         # kWh/mes inyectados que podrían cubrir la punta
+}
+# Potencial solar alto: más de estos kWh/mes y estrato 3 o más. Por debajo, el kWh que reemplazaría un panel
+# lleva subsidio (es barato) y el panel tarda demasiado en pagarse.
+POTENCIAL_SOLAR_KWH_MES = 150.0
+# Fracción del uso que revela cada señal que se ahorra con el producto (la carga base usa FACTOR_RECUPERABLE):
+AHORRO_SENAL = {
+    "noche_alta": 0.5,               # iluminación LED y apagar lo que no se usa
+    "picos_alta_potencia": 0.7,      # ducha o calentador eléctrico pasados a gas
+    "motores_reactiva": 0.3,         # mantenimiento de lavadora y otros motores
+    "solar_de_dia": 0.7,             # consumo de 9 a. m. a 4 p. m. que cubren los paneles
+    "solar_de_noche": 0.5,           # además, consumo en la punta que cubre la batería
+    "solar_sin_instalar": 0.15,      # consumo en punta que se corre a otra hora (no baja los kWh)
+}
+TOPE_SOLAR_CONSUMO = 0.5             # los paneles no cubren más de la mitad del consumo del mes
+# Qué tan probable es que el hogar adopte el producto; pondera el puntaje. A los productos solares se les resta
+# por el riesgo de mora: factibilidad × (1 − P(mora)).
+FACTIBILIDAD = {
+    "carga_base_alta": 0.8, "noche_alta": 0.9, "picos_alta_potencia": 0.7, "motores_reactiva": 0.5,
+    "solar_de_dia": 0.6, "solar_de_noche": 0.5, "excedente_solar": 0.5, "solar_sin_instalar": 0.6,
+    "riesgo_mora": 0.8, "prepago_acompanado": 0.8,
+}
+VALOR_MORA_EVITADA = 0.3             # parte de la factura en riesgo que vale para EPM ofrecer prepago
+
+# --- Prepago con crédito (ice/prepago.py) ⚠️ supuestos ---------------------------------
+# Baja del consumo al pasar a prepago: ~13 % en el experimento aleatorio de Ciudad del Cabo
+# (Jack y Smith, "Charging Ahead", NBER w22895). Lo usan el plan (ahorro del prepago) y la simulación.
+REDUCCION_PREPAGO = 0.13
+RECARGA_SOBRE_META = 1.0         # cuánto recarga al empezar el mes, como fracción de su meta
+AHORRO_OBJETIVO = 0.05           # la meta del plan: su consumo típico menos este porcentaje
+FACTOR_EXCESO = 1.30             # lo que pasa del crédito se paga a tarifa × este factor: el de la CREG para
+                                 # estratos 1–3 (Resolución 101 120 de 2026) ⚠️ verificar que siga vigente
+CONDONACION_CREDITO = 0.5        # parte del crédito que se perdona si el mes siguiente cierra por debajo de la meta
+MESES_HISTORIA_META = 3          # la meta es la mediana de sus meses anteriores (como la CREG); pide al menos 3
+MIN_DIAS_MES = 25                # un mes con menos días medidos no se simula
+DIAS_ALERTA_SALDO = 3            # se le avisa por la app cuando el saldo le alcanza para estos días
 
 # --- El Niño ---------------------------------------------------------------------------
 ADOPCION = (0.05, 0.15, 0.30)    # escenarios: fracción de hogares que adopta el plan

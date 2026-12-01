@@ -29,6 +29,16 @@ def test_punta_a_punta(tablas, tmp_path):
     assert set(recs["id_producto"]) <= set(config.PRODUCTO_POR_SENAL.values())
     assert r["ice"]["min"] >= 0 and r["ice"]["max"] <= 100
 
+    # Política del portafolio: riesgo alto → prepago y luego eficiencia, nada solar; solar solo para riesgo bajo
+    p = pd.read_csv(tmp_path / "prob_mora.csv", index_col="id_hogar")["prob_mora"]
+    alto = recs["id_hogar"].map(p) >= config.UMBRAL_RIESGO_PRODUCTO
+    solares = {"SOLAR", "SOLAR_BATERIAS", "SOLAR_COMUNITARIA"}
+    assert not recs.loc[alto, "id_producto"].isin(solares).any()
+    for _, plan in recs[alto].groupby("id_hogar"):
+        assert plan.sort_values("prioridad")["id_producto"].tolist()[:2] == ["PREPAGO", "EFICIENCIA"]
+    assert not recs.loc[~alto, "id_producto"].eq("PREPAGO").any()
+    assert r["prepago"]["hogares"] == int((p >= config.UMBRAL_RIESGO_PRODUCTO).sum())
+
 
 def test_agua_por_gwh():
     """1 GWh con 600 m de caída y 90 % de eficiencia ≈ 680 mil m³."""

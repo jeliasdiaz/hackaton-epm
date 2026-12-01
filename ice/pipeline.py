@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from ice import calidad, clima, config, features, indice, nino, pago, perfiles, portafolio, sintetico, usos
+from ice import calidad, clima, config, features, indice, nino, pago, perfiles, portafolio, prepago, sintetico, usos
 from ice.cargar import cargar
 
 
@@ -67,6 +67,8 @@ def correr_tablas(tablas: dict[str, pd.DataFrame], salida: Path | str, semilla: 
     met_pago = pago.validar(facturas, semilla)
     modelo = pago.entrenar(facturas)
     met_pago["coeficientes"] = pago.coeficientes(modelo)
+    met_pago["modelo"] = pago.describir_modelo(modelo)          # la fórmula completa, para el tablero
+    met_pago["mora_dias_umbral"] = config.MORA_DIAS_UMBRAL
     met_pago["por_umbral"] = pago.comparar_umbrales(tablas["facturas"], tablas["pagos"], hogares, semilla)
     sig = pago.siguiente(facturas)
     prob_mora = pago.predecir(modelo, sig)
@@ -84,16 +86,33 @@ def correr_tablas(tablas: dict[str, pd.DataFrame], salida: Path | str, semilla: 
     catalogo = tablas.get("portafolio")
     if catalogo is None:
         print("Aviso: no hay portafolio.csv; se usan los códigos del portafolio guardados en el código.")
-        catalogo = portafolio.catalogo(pd.DataFrame(sintetico.PORTAFOLIO, columns=["id_producto", "nombre"]))
+        catalogo = pd.DataFrame(sintetico.PORTAFOLIO, columns=["id_producto", "nombre"])
+    # Qué señal atiende cada producto lo dice siempre config.PRODUCTO_POR_SENAL, no una columna vieja del archivo
+    catalogo = portafolio.catalogo(catalogo.drop(columns="senal", errors="ignore").drop_duplicates("id_producto"))
     recomendaciones = portafolio.recomendar(senales, catalogo)
+
+    # 4b. Prepago con crédito para los hogares de riesgo alto (simulación con su consumo diario real)
+    diario = prepago.consumo_diario(ami)
+    en_riesgo = prob_mora.index[prob_mora >= config.UMBRAL_RIESGO_PRODUCTO]
+    sim_prepago = prepago.simular(diario, variables["base_w"], precio, hogares=en_riesgo)
 
     # 5. El Niño
     plan = nino.plan_por_hogar(recomendaciones, variables.index)
     escenarios, base_escala = nino.escenarios(plan, estrato)
+    por_cliente = nino.promedio_por_cliente(plan, estrato)
     riesgo_hogar, riesgo = nino.riesgo_tarifario(modelo, sig, facturas)
 
     # Escribir resultados
     variables.to_csv(salida / "variables_hogar.csv")
+    # Series para el tablero (app/tablero.py)
+    features.perfil_horario(ami).to_csv(salida / "perfil_horario.csv")
+    features.consumo_mensual(ami, temperatura).to_csv(salida / "consumo_mensual.csv", index=False)
+    features.mapa_hora_mes(ami).to_csv(salida / "mapa_hora_mes.csv")
+    pago.explicar(modelo, sig).to_csv(salida / "pago_explicacion.csv")
+    diario.to_csv(salida / "consumo_diario.csv", index=False)          # el tablero vuelve a simular el prepago
+    precio.rename("precio_kwh").to_csv(salida / "precio_kwh.csv")
+    sim_prepago.to_csv(salida / "prepago_simulacion.csv", index=False)
+    prepago.por_hogar(sim_prepago).to_csv(salida / "prepago_hogar.csv")
     centroides.assign(nombre=centroides.index.map(nombres)).to_csv(salida / "perfiles_tipos.csv")
     segmentos.to_csv(salida / "segmentos.csv")
     usos_hogar.join(detectores).to_csv(salida / "usos_hogar.csv")
@@ -118,9 +137,18 @@ def correr_tablas(tablas: dict[str, pd.DataFrame], salida: Path | str, semilla: 
                 "min": float(tabla_ice["ice"].min()), "max": float(tabla_ice["ice"].max()),
                 "kendall_tau_minimo_sensibilidad": round(tau_min, 3)},
         "portafolio": recomendaciones["nombre"].value_counts().to_dict(),
+        "prepago": {**prepago.totales(sim_prepago), "umbral_riesgo": config.UMBRAL_RIESGO_PRODUCTO,
+                    "supuestos": {"reduccion": config.REDUCCION_PREPAGO, "recarga_sobre_meta": config.RECARGA_SOBRE_META,
+                                  "ahorro_objetivo": config.AHORRO_OBJETIVO, "factor_exceso": config.FACTOR_EXCESO,
+                                  "condonacion": config.CONDONACION_CREDITO},
+                    # ¿Y si no alcanza a recargar toda su meta? El caso que de verdad pone a prueba el crédito
+                    "si_recarga": [{"recarga_sobre_meta": f, **prepago.totales(prepago.simular(
+                        diario, variables["base_w"], precio, recarga=f, hogares=en_riesgo))} for f in (0.9, 0.8, 0.7)]},
         "estrato": {str(k): int(v) for k, v in estrato.value_counts(dropna=False).sort_index().items()},
         "estrato_diagnostico": portafolio.diagnostico_estrato(tablas["facturas"]),
         "nino": {"base": base_escala, "escenarios": escenarios.to_dict("records"),
+                 "promedio_por_cliente": por_cliente,   # sin redondear: el tablero recalcula los escenarios con él
+                 "meses_episodio": config.MESES_EPISODIO,
                  "riesgo_tarifario": riesgo.to_dict("records")},
         "segundos": round(time.perf_counter() - t0, 1),
     }
@@ -166,6 +194,16 @@ def imprimir(r: dict, salida: Path) -> None:
         h = g["hogares_nuevos"]
         print(f"Hogares nuevos: modelo {_met(h['modelo'])} · regla simple {_met(h['regla_simple'])}")
     print("Coeficientes:", ", ".join(f"{k} {v:+.2f}" for k, v in g["coeficientes"].items()))
+    prueba = next((g[n] for n in ("meses_posteriores", "hogares_nuevos") if g.get(n, {}).get("umbral_alto")), None)
+    if prueba:
+        print("¿Es creíble la probabilidad? (facturas que el modelo no vio; predicho → ocurrió):",
+              " · ".join(f"{c['desde']:.0%}–{c['hasta']:.0%}: {c['predicho']:.0%} → {c['observado']:.0%} ({c['facturas']} fact.)"
+                         for c in prueba["calibracion"]))
+        print("Si se llama alta a P(mora) desde… (marcadas · precisión · cobertura):")
+        for u in prueba["umbral_alto"]:
+            if u["pct_marcadas"]:
+                print(f"  {u['umbral']:.0%}: marca el {u['pct_marcadas']:.0%} de las facturas · de esas, {u['precision']:.0%} "
+                      f"cayeron en mora · atrapa el {u['exhaustividad']:.0%} de la mora")
     print("Según la definición de mora (AUC modelo / regla):")
     for u in g["por_umbral"]:
         pruebas = " · ".join(f"{n.replace('_', ' ')} {u[n]['modelo_auc']} / {u[n]['regla_auc']}"
@@ -181,6 +219,23 @@ def imprimir(r: dict, salida: Path) -> None:
     for clave, valor in r.get("estrato_diagnostico", {}).items():
         print(f"  {clave}: {valor}")
     print("Recomendaciones:", ", ".join(f"{k}: {v}" for k, v in r["portafolio"].items()))
+    pp = r["prepago"]
+
+    def linea_prepago(x: dict) -> str:
+        dia = f", día mediano {x['dia_sin_saldo_mediano']:.0f}" if x.get("dia_sin_saldo_mediano") else ""
+        costo = f"{x['costo_neto_epm_cop_por_hogar_mes']:,}".replace(",", ".")
+        return (f"sin saldo antes de fin de mes en el {x['pct_meses_sin_saldo']:.0%} de los meses{dia} · crédito "
+                f"{x['credito_kwh_por_hogar_mes']} kWh y exceso {x['exceso_kwh_por_hogar_mes']} kWh por hogar-mes · "
+                f"costo neto para EPM ${costo} por hogar-mes")
+
+    if pp.get("hogares"):
+        print(f"\nPrepago con crédito (P(mora) ≥ {pp['umbral_riesgo']:.0%}): {pp['hogares']} hogares, "
+              f"{pp['meses_simulados']} meses simulados; ahorro {pp['ahorro_kwh_por_hogar_mes']} kWh por hogar-mes")
+        print(f"  Si recarga el {pp['supuestos']['recarga_sobre_meta']:.0%} de su meta: {linea_prepago(pp)}")
+        for x in pp.get("si_recarga", []):
+            print(f"  Si recarga el {x['recarga_sobre_meta']:.0%} de su meta: {linea_prepago(x)}")
+    else:
+        print("\nPrepago con crédito: ningún hogar de riesgo alto con historia suficiente para simular.")
     n = r["nino"]
     print(f"\n== El Niño ({n['base']}; episodio de {config.MESES_EPISODIO} meses) ==")
     for e in n["escenarios"]:

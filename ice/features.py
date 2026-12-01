@@ -41,6 +41,27 @@ def perfil_horario(ami: pd.DataFrame) -> pd.DataFrame:
     return ami.assign(hora=ami["ts"].dt.hour).pivot_table(index="id_hogar", columns="hora", values="kwh", aggfunc="mean")
 
 
+def consumo_mensual(ami: pd.DataFrame, temperatura: pd.DataFrame | None = None) -> pd.DataFrame:
+    """kWh/día promedio y peso de la punta por hogar y mes, con la temperatura media del mes (para el tablero)."""
+    diario = dias_validos(ami)
+    d = diario.assign(mes=diario["fecha"].dt.to_period("M").astype(str))
+    g = d.groupby(["id_hogar", "mes"])
+    m = pd.DataFrame({"dias": g.size(), "kwh_dia": g["kwh_24"].mean(),
+                      "pct_punta": g["kwh_punta"].sum() / g["kwh"].sum().replace(0, np.nan)}).reset_index()
+    if temperatura is not None and len(temperatura):
+        t = temperatura.assign(mes=pd.to_datetime(temperatura["fecha"]).dt.to_period("M").astype(str))
+        m["temp_c"] = m["mes"].map(t.groupby("mes")["temp_c"].mean())
+    return m
+
+
+def mapa_hora_mes(ami: pd.DataFrame) -> pd.DataFrame:
+    """kWh promedio por mes y hora del día de toda la muestra (meses × 24). Cada hogar pesa igual,
+    aunque tenga menos horas medidas ese mes."""
+    a = ami.assign(mes=ami["ts"].dt.to_period("M").astype(str), hora=ami["ts"].dt.hour)
+    por_hogar = a.groupby(["id_hogar", "mes", "hora"])["kwh"].mean()
+    return por_hogar.groupby(level=["mes", "hora"]).mean().unstack("hora").reindex(columns=range(24))
+
+
 def _tendencia(diario: pd.DataFrame) -> pd.Series:
     """Consumo de los últimos 6 meses / mismos meses del año anterior (si hay al menos 4 meses comparables)."""
     m = diario.assign(periodo=diario["fecha"].dt.to_period("M")).groupby(

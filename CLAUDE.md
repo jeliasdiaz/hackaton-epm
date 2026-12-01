@@ -29,5 +29,6 @@ Los términos de la hackatón (§13) dicen: *"No se autoriza ingresar datos rese
 uv sync                                                 # dependencias
 uv run python -m ice.sintetico                          # genera data/sintetico (22 hogares × 18 meses)
 uv run python -m ice.pipeline --datos data/sintetico    # todo el proceso → salidas/sintetico
+uv run streamlit run app/tablero.py                     # tablero local (lee salidas/)
 uv run pytest                                           # pruebas
 ```

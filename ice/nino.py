@@ -29,8 +29,11 @@ def plan_por_hogar(recs: pd.DataFrame, hogares: pd.Index) -> pd.DataFrame:
     return p.fillna({"kwh_mes": 0.0, "kw_punta": 0.0, "cop_mes": 0.0, "productos": ""})
 
 
-def escenarios(plan: pd.DataFrame, estrato: pd.Series) -> tuple[pd.DataFrame, str]:
-    """MW evitados en punta, GWh ahorrados y agua, por escenario de adopción."""
+def promedio_por_cliente(plan: pd.DataFrame, estrato: pd.Series) -> dict:
+    """Ahorro promedio por cliente (kW en punta y kWh/mes) sobre la base de clientes a la que se escala.
+
+    Con la cifra de EPM por estrato, cada estrato pesa lo que pesa en EPM; sin ella, lo que pesa en
+    la muestra. El tablero usa este promedio para recalcular los escenarios con otra adopción."""
     df = plan.join(estrato.rename("estrato")).assign(estrato=lambda d: d["estrato"].astype("Float64").fillna(-1))
     if config.CLIENTES_EPM_POR_ESTRATO:
         clientes = pd.Series(config.CLIENTES_EPM_POR_ESTRATO, dtype=float)
@@ -42,15 +45,28 @@ def escenarios(plan: pd.DataFrame, estrato: pd.Series) -> tuple[pd.DataFrame, st
                 else f"por cada {config.HOGARES_REFERENCIA:,} hogares (falta la cifra de clientes de EPM)".replace(",", "."))
     medias = df.groupby("estrato")[["kwh_mes", "kw_punta"]].mean().reindex(clientes.index)
     medias = medias.fillna(df[["kwh_mes", "kw_punta"]].mean())   # estratos sin hogares en la muestra
-    filas = []
-    for a in config.ADOPCION:
-        mw = float((clientes * medias["kw_punta"]).sum() * a / 1000)
-        gwh = float((clientes * medias["kwh_mes"]).sum() * config.MESES_EPISODIO * a / 1e6)
-        m3 = agua_m3(gwh)
-        filas.append({"adopcion": a, "hogares_que_adoptan": round(float(clientes.sum()) * a),
-                      "mw_evitados_punta": round(mw, 2), "gwh_ahorrados": round(gwh, 3),
-                      "agua_m3": round(m3), "piscinas_olimpicas": round(m3 / config.PISCINA_OLIMPICA_M3)})
-    return pd.DataFrame(filas), base
+    total = float(clientes.sum())
+    return {"clientes": total, "base": base,
+            "kw_punta": float((clientes * medias["kw_punta"]).sum() / total),
+            "kwh_mes": float((clientes * medias["kwh_mes"]).sum() / total)}
+
+
+def impacto(kw_punta: float, kwh_mes: float, clientes: float, adopcion: float,
+            meses: int = config.MESES_EPISODIO) -> dict:
+    """Un escenario: MW evitados en punta, GWh ahorrados en el episodio y agua que se queda en el embalse."""
+    mw = clientes * kw_punta * adopcion / 1000
+    gwh = clientes * kwh_mes * meses * adopcion / 1e6
+    m3 = agua_m3(gwh)
+    return {"adopcion": adopcion, "hogares_que_adoptan": round(clientes * adopcion),
+            "mw_evitados_punta": round(mw, 2), "gwh_ahorrados": round(gwh, 3),
+            "agua_m3": round(m3), "piscinas_olimpicas": round(m3 / config.PISCINA_OLIMPICA_M3)}
+
+
+def escenarios(plan: pd.DataFrame, estrato: pd.Series) -> tuple[pd.DataFrame, str]:
+    """MW evitados en punta, GWh ahorrados y agua, por escenario de adopción."""
+    p = promedio_por_cliente(plan, estrato)
+    filas = [impacto(p["kw_punta"], p["kwh_mes"], p["clientes"], a) for a in config.ADOPCION]
+    return pd.DataFrame(filas), p["base"]
 
 
 def riesgo_tarifario(modelo, sig: pd.DataFrame, f: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:

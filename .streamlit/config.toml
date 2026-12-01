@@ -1,0 +1,11 @@
+# El tablero corre solo en esta máquina: con datos reales no se publica (términos §13).
+[server]
+address = "localhost"
+headless = true
+
+[browser]
+gatherUsageStats = false
+
+[theme]
+base = "light"
+primaryColor = "#257de0"

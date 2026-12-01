@@ -24,6 +24,64 @@ def catalogo(productos: pd.DataFrame) -> pd.DataFrame:
     return mapa.merge(p, on="id_producto", how="inner")[columnas]
 
 
+def _pct(x: float) -> str:
+    return f"{100 * x:.0f} %"
+
+
+def supuestos() -> pd.DataFrame:
+    """De dónde sale cada recomendación y su ahorro, en palabras y con las cifras de config.
+    Lo muestra el tablero: el hogar no tiene hoy el producto; el ahorro es una estimación nuestra."""
+    um, ah, fa = config.UMBRAL_SENAL, config.AHORRO_SENAL, config.FACTIBILIDAD
+    filas = [
+        ("carga_base_alta", "Consumo permanente alto",
+         f"más de {config.UMBRAL_BASE_ALTA_W:.0f} W que nunca se apagan",
+         f"{_pct(config.FACTOR_RECUPERABLE['s_base'])} de lo que pasa de {config.ANCLAS['s_base'][0]:.0f} W "
+         "(nevera nueva, desconectar lo que queda en espera)", _pct(fa["carga_base_alta"])),
+        ("noche_alta", "Iluminación y TV altas en la noche", f"más de {um['noche_alta']:.0f} kWh/mes",
+         f"{_pct(ah['noche_alta'])} de ese consumo (LED y apagar lo que no se usa)", _pct(fa["noche_alta"])),
+        ("picos_alta_potencia", "Picos de alta potencia (ducha eléctrica u otro aparato)",
+         f"picos en el {_pct(config.UMBRAL_DUCHA_DIAS)} de las mañanas o más de {um['picos_alta_potencia']:.0f} kWh/mes",
+         f"{_pct(ah['picos_alta_potencia'])} de ese consumo (pasar la ducha o el calentador a gas)",
+         _pct(fa["picos_alta_potencia"])),
+        ("motores_reactiva", "Motores (lavadora u otros)",
+         f"{config.UMBRAL_MOTOR_HORAS_SEMANA:.1f} horas por semana o más de {um['motores_reactiva']:.0f} kWh/mes".replace(".", ","),
+         f"{_pct(ah['motores_reactiva'])} de ese consumo (mantenimiento)", _pct(fa["motores_reactiva"])),
+        ("solar_de_dia", "Potencial solar alto y consume más de día",
+         f"P(mora) bajo {_pct(config.UMBRAL_RIESGO_PRODUCTO)}, más de {config.POTENCIAL_SOLAR_KWH_MES:.0f} kWh/mes, "
+         "estrato 3 o más, sin paneles, y por hora consume más de 9 a. m. a 4 p. m. que de 6 a 10 p. m.",
+         f"los paneles cubren el {_pct(ah['solar_de_dia'])} de lo que consume de 9 a. m. a 4 p. m., "
+         f"sin pasar del {_pct(config.TOPE_SOLAR_CONSUMO)} del consumo del mes",
+         f"{_pct(fa['solar_de_dia'])} × (1 − P(mora))"),
+        ("solar_de_noche", "Potencial solar alto y consume más de noche",
+         f"igual que el anterior, pero por hora consume más de 6 a 10 p. m. que de 9 a. m. a 4 p. m.",
+         f"lo mismo que solar, más el {_pct(ah['solar_de_noche'])} de su consumo en la hora pico, que cubre la "
+         f"batería con el sol del día (tope: {_pct(config.TOPE_SOLAR_CONSUMO)} del consumo del mes)",
+         f"{_pct(fa['solar_de_noche'])} × (1 − P(mora))"),
+        ("excedente_solar", "Ya tiene paneles (se ve en la energía que inyecta)",
+         f"P(mora) bajo {_pct(config.UMBRAL_RIESGO_PRODUCTO)} y más de {um['excedente_solar']:.0f} kWh/mes "
+         "inyectados que podrían cubrir la punta",
+         "guardar lo que inyecta de día para la noche: baja la demanda en punta, no los kWh del mes",
+         _pct(fa["excedente_solar"])),
+        ("solar_sin_instalar", "Potencial solar bajo",
+         f"P(mora) bajo {_pct(config.UMBRAL_RIESGO_PRODUCTO)} y {config.POTENCIAL_SOLAR_KWH_MES:.0f} kWh/mes o menos "
+         "(o estrato 1 o 2): el panel propio tardaría mucho en pagarse",
+         f"corre el {_pct(ah['solar_sin_instalar'])} de lo que consume en punta a otra hora: "
+         "baja la demanda en punta, no los kWh del mes", f"{_pct(fa['solar_sin_instalar'])} × (1 − P(mora))"),
+        ("riesgo_mora", "Riesgo de mora alto", f"P(mora) de {_pct(config.UMBRAL_RIESGO_PRODUCTO)} o más",
+         f"el consumo baja {_pct(config.REDUCCION_PREPAGO)} al pasar a prepago (experimento de Ciudad del Cabo); "
+         f"para EPM además vale el {_pct(config.VALOR_MORA_EVITADA)} de la factura en riesgo. Va primero en su plan",
+         _pct(fa["riesgo_mora"])),
+        ("prepago_acompanado", "Riesgo de mora alto (acompaña el prepago)",
+         f"P(mora) de {_pct(config.UMBRAL_RIESGO_PRODUCTO)} o más",
+         "diagnóstico si se queda sin saldo antes de terminar el mes; su ahorro es el de sus otras señales de "
+         "eficiencia, si las tiene. Va segundo en su plan", _pct(fa["prepago_acompanado"])),
+    ]
+    t = pd.DataFrame(filas, columns=["senal", "Señal en el consumo", "Se marca cuando", "Ahorro que suponemos",
+                                     "Adopción supuesta"])
+    t.insert(1, "Producto", t["senal"].map(config.PRODUCTO_POR_SENAL))
+    return t
+
+
 def derivar_estrato(facturas: pd.DataFrame) -> pd.Series:
     """Si las cuentas no traen estrato, se deduce del % de subsidio (o de si paga contribución)."""
     base = np.minimum(facturas["kwh_facturado"], config.CONSUMO_SUBSISTENCIA_KWH) * facturas["tarifa_cop_kwh"]
@@ -116,50 +174,83 @@ def senales(v: pd.DataFrame, u: pd.DataFrame, det: pd.DataFrame, prob: pd.Series
                            "factibilidad": factibilidad, "senal_texto": textos}, index=idx)
         partes.append(df[pd.Series(activa, index=idx).fillna(False).astype(bool)])
 
+    um, ah, fa = config.UMBRAL_SENAL, config.AHORRO_SENAL, config.FACTIBILIDAD
     recuperable_w = (v["base_w"] - config.ANCLAS["s_base"][0]).clip(lower=0) * config.FACTOR_RECUPERABLE["s_base"]
-    agregar("carga_base_alta", det["carga_base_alta"], recuperable_w * HORAS_MES / 1000, recuperable_w / 1000, 0.0, 0.8,
+    agregar("carga_base_alta", det["carga_base_alta"], recuperable_w * HORAS_MES / 1000, recuperable_w / 1000, 0.0,
+            fa["carga_base_alta"],
             [f"Consumo permanente de {b:.0f} W, {b / mediana_base:.1f} veces la mediana de los hogares: "
              f"suele ser una nevera vieja o aparatos siempre conectados." for b in v["base_w"]])
 
-    agregar("noche_alta", u["iluminacion_tv_kwh_mes"] > 12, 0.5 * u["iluminacion_tv_kwh_mes"],
-            0.5 * u["iluminacion_tv_punta_kwh_mes"] / HORAS_PUNTA_MES, 0.0, 0.9,
+    agregar("noche_alta", u["iluminacion_tv_kwh_mes"] > um["noche_alta"], ah["noche_alta"] * u["iluminacion_tv_kwh_mes"],
+            ah["noche_alta"] * u["iluminacion_tv_punta_kwh_mes"] / HORAS_PUNTA_MES, 0.0, fa["noche_alta"],
             [f"La iluminación y la TV suman {x:.0f} kWh/mes en la noche." for x in u["iluminacion_tv_kwh_mes"]])
 
-    agregar("picos_alta_potencia", det["ducha_electrica"] | (u["alta_potencia_kwh_mes"] > 10),
-            0.7 * u["alta_potencia_kwh_mes"], 0.7 * u["alta_potencia_punta_kwh_mes"] / HORAS_PUNTA_MES, 0.0, 0.7,
+    a = ah["picos_alta_potencia"]
+    agregar("picos_alta_potencia", det["ducha_electrica"] | (u["alta_potencia_kwh_mes"] > um["picos_alta_potencia"]),
+            a * u["alta_potencia_kwh_mes"], a * u["alta_potencia_punta_kwh_mes"] / HORAS_PUNTA_MES, 0.0,
+            fa["picos_alta_potencia"],
             [f"Picos de alta potencia en el {f:.0%} de las mañanas (ducha eléctrica u otro aparato potente): "
              f"{x:.0f} kWh/mes." for f, x in zip(det["frac_mananas_con_pico"], u["alta_potencia_kwh_mes"])])
 
-    agregar("punta_concentrada", v["pct_punta"] > 0.24, 0.0,
-            0.15 * v["kwh_dia"] * v["pct_punta"] / len(config.HORAS_PUNTA), 0.0, 0.6,
-            [f"El {p:.0%} de su consumo cae entre 6 y 10 p. m. (si fuera parejo sería 17 %)." for p in v["pct_punta"]])
-
-    agregar("motores_reactiva", det["lavado_frecuente"] | (u["motores_kwh_mes"] > 6), 0.3 * u["motores_kwh_mes"],
-            0.3 * u["motores_punta_kwh_mes"] / HORAS_PUNTA_MES, 0.0, 0.5,
+    a = ah["motores_reactiva"]
+    agregar("motores_reactiva", det["lavado_frecuente"] | (u["motores_kwh_mes"] > um["motores_reactiva"]),
+            a * u["motores_kwh_mes"], a * u["motores_punta_kwh_mes"] / HORAS_PUNTA_MES, 0.0, fa["motores_reactiva"],
             [f"Motores (lavadora u otros) con {h:.1f} horas por semana de energía reactiva alta: {x:.0f} kWh/mes."
              for h, x in zip(det["horas_motor_semana"], u["motores_kwh_mes"])])
 
-    diurno = (0.7 * v["kwh_sol_dia"] * 30.4).clip(upper=0.5 * v["kwh_mes"])
-    agregar("consumo_diurno", (estr >= 3) & (v["kwh_mes"] > 150) & ~det["solar"].astype(bool), diurno, 0.0, 0.0,
-            0.6 * (1 - prob),
-            [f"Consume {x:.0f} kWh/mes entre 9 a. m. y 4 p. m., cuando produce un panel solar."
-             for x in v["kwh_sol_dia"] * 30.4])
+    # Grupos de la política (config.PRODUCTO_POR_SENAL): riesgo alto → prepago + eficiencia y nada solar.
+    riesgo_alto = prob >= config.UMBRAL_RIESGO_PRODUCTO
+    tiene_paneles = det["solar"].astype(bool)
+    sol_mes = v["kwh_sol_dia"] * 30.4                       # kWh/mes de 9 a. m. a 4 p. m.
+    punta_mes = v["kwh_dia"] * v["pct_punta"] * 30.4        # kWh/mes de 6 a 10 p. m.
+    # ¿Consume más de noche? Su consumo por hora en la punta supera su consumo por hora de sol.
+    de_noche = (punta_mes / len(config.HORAS_PUNTA)) > (sol_mes / len(config.HORAS_SOL))
+    potencial = (estr >= 3) & (v["kwh_mes"] > config.POTENCIAL_SOLAR_KWH_MES)
+    ruta_solar = ~riesgo_alto & ~tiene_paneles
+    adopcion_solar = 1 - prob
+
+    agregar("solar_de_dia", ruta_solar & potencial & ~de_noche,
+            (ah["solar_de_dia"] * sol_mes).clip(upper=config.TOPE_SOLAR_CONSUMO * v["kwh_mes"]), 0.0, 0.0,
+            fa["solar_de_dia"] * adopcion_solar,
+            [f"Consume {s:.0f} kWh/mes de 9 a. m. a 4 p. m., cuando produce un panel, y menos por hora en la "
+             f"hora pico ({p:.0f} kWh/mes)." for s, p in zip(sol_mes, punta_mes)])
+
+    bateria = ah["solar_de_noche"] * punta_mes             # lo que la batería lleva a la punta
+    agregar("solar_de_noche", ruta_solar & potencial & de_noche,
+            (ah["solar_de_dia"] * sol_mes + bateria).clip(upper=config.TOPE_SOLAR_CONSUMO * v["kwh_mes"]),
+            bateria / HORAS_PUNTA_MES, 0.0, fa["solar_de_noche"] * adopcion_solar,
+            [f"Consume más de noche: {p:.0f} kWh/mes entre 6 y 10 p. m. frente a {s:.0f} kWh/mes de 9 a. m. a 4 p. m. "
+             f"Sin batería, un panel no toca su hora pico." for s, p in zip(sol_mes, punta_mes)])
+
+    agregar("solar_sin_instalar", ruta_solar & ~potencial, 0.0,
+            ah["solar_sin_instalar"] * punta_mes / HORAS_PUNTA_MES, 0.0, fa["solar_sin_instalar"] * adopcion_solar,
+            [f"Consume {k:.0f} kWh/mes: poco para que un panel propio se pague, pero puede participar en una planta "
+             f"solar virtual y correr parte de sus {p:.0f} kWh/mes de la hora pico." for k, p in zip(v["kwh_mes"], punta_mes)])
 
     # Ya tiene paneles: lo que inyecta de día podría cubrir lo que compra en la punta (con baterías).
     # No baja los kWh del mes (corre energía de hora), sí la demanda en punta.
-    punta_mes = v["kwh_dia"] * v["pct_punta"] * 30.4
     desplazable = np.minimum(v["exporta_kwh_mes"], punta_mes)
-    agregar("excedente_solar", det["solar"].astype(bool) & (desplazable > 10), 0.0,
-            desplazable / HORAS_PUNTA_MES, 0.0, 0.5,
+    agregar("excedente_solar", ~riesgo_alto & tiene_paneles & (desplazable > um["excedente_solar"]), 0.0,
+            desplazable / HORAS_PUNTA_MES, 0.0, fa["excedente_solar"],
             [f"Tiene paneles: inyecta {e:.0f} kWh/mes a la red de día y compra {p:.0f} kWh/mes en la hora pico."
              for e, p in zip(v["exporta_kwh_mes"], punta_mes)])
 
-    agregar("riesgo_mora", prob >= config.UMBRAL_RIESGO_PRODUCTO, 0.0, 0.0, prob * valor_ref.reindex(idx).fillna(0) * 0.3,
-            0.8, [f"Probabilidad de mora de {p:.0%} en la próxima factura." for p in prob])
+    # Riesgo alto: prepago con crédito (ice/prepago.py), que además baja el consumo, y eficiencia que lo acompaña.
+    r = config.REDUCCION_PREPAGO
+    agregar("riesgo_mora", riesgo_alto, r * v["kwh_mes"], r * punta_mes / HORAS_PUNTA_MES,
+            prob * valor_ref.reindex(idx).fillna(0) * config.VALOR_MORA_EVITADA, fa["riesgo_mora"],
+            [f"Probabilidad de mora de {p:.0%} en la próxima factura. Con prepago no hay facturas vencidas, el crédito "
+             f"lo cubre si se queda sin saldo y el consumo suele bajar (~{r:.0%} en Ciudad del Cabo)." for p in prob])
+    agregar("prepago_acompanado", riesgo_alto, 0.0, 0.0, 0.0, fa["prepago_acompanado"],
+            ["Acompaña el prepago: si se queda sin saldo antes de terminar el mes, se revisa su consumo para ajustar "
+             "su meta y su recarga."] * len(idx))
 
     s = pd.concat(partes).rename_axis("id_hogar").reset_index()
     s["cop_cliente_mes"] = s["kwh_mes"] * s["id_hogar"].map(precio).fillna(0)
     s["puntaje"] = (s["cop_cliente_mes"] + s["kw_punta"] * config.VALOR_KW_PUNTA_COP_MES + s["valor_epm_mes"]) * s["factibilidad"]
+    # Paquete de riesgo alto: primero el prepago, luego la eficiencia que lo acompaña, luego lo demás por puntaje
+    orden = {senal: len(config.PAQUETE_RIESGO) - i for i, senal in enumerate(config.PAQUETE_RIESGO)}
+    s["paquete"] = s["senal"].map(orden).fillna(0).astype(int)
     return s
 
 
@@ -171,8 +262,8 @@ def recomendar(s: pd.DataFrame, portafolio: pd.DataFrame) -> pd.DataFrame:
          .groupby(["id_hogar", "id_producto", "nombre"], as_index=False)
          .agg(senal=("senal", " + ".join), senal_texto=("senal_texto", " ".join), kwh_mes=("kwh_mes", "sum"),
               kw_punta=("kw_punta", "sum"), cop_cliente_mes=("cop_cliente_mes", "sum"),
-              valor_epm_mes=("valor_epm_mes", "sum"), puntaje=("puntaje", "sum"))
-         .sort_values(["id_hogar", "puntaje"], ascending=[True, False]))
+              valor_epm_mes=("valor_epm_mes", "sum"), puntaje=("puntaje", "sum"), paquete=("paquete", "max"))
+         .sort_values(["id_hogar", "paquete", "puntaje"], ascending=[True, False, False]))
     r["prioridad"] = r.groupby("id_hogar").cumcount() + 1
     r = r[r["prioridad"] <= config.MAX_PRODUCTOS].reset_index(drop=True)
 
