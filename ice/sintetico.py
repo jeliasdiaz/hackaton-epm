@@ -10,6 +10,7 @@
 No son los datos de EPM ni se parecen a un hogar real en particular: sirven para probar el código.
 
 Uso:  uv run python -m ice.sintetico [--hogares 22] [--meses 18] [--semilla 42]
+      uv run python -m ice.sintetico --formato epm    # los 5 archivos del diccionario de EPM
 """
 from __future__ import annotations
 
@@ -25,7 +26,7 @@ from ice import config
 # Consumo promedio por hora (kWh) de "un hogar del reto", publicado en el portal.
 CURVA_PORTAL = np.array([0.19, 0.16, 0.14, 0.13, 0.12, 0.13, 0.16, 0.17, 0.17, 0.20, 0.24, 0.24,
                          0.24, 0.25, 0.24, 0.22, 0.21, 0.21, 0.23, 0.28, 0.30, 0.30, 0.28, 0.25])
-FIN = pd.Timestamp("2026-11-30 23:00")
+FIN = pd.Timestamp("2026-09-30 23:00")   # mismo periodo que los datos reales: abril 2025 a septiembre 2026
 
 PORTAFOLIO = [
     ("P01", "Recambio de nevera eficiente financiado en la factura", "carga_base_alta"),
@@ -273,12 +274,105 @@ def generar_tablas(n_hogares: int = 22, meses: int = 18, semilla: int = 42, suci
     }
 
 
-def generar(salida: Path | str = "data/sintetico", **kwargs) -> dict[str, Path]:
-    """Escribe las tablas sintéticas como CSV en `salida`."""
-    salida = Path(salida)
+def a_formato_epm(t: dict[str, pd.DataFrame], corte: str | pd.Timestamp | None = None,
+                  semilla: int = 0) -> dict[str, pd.DataFrame]:
+    """Las tablas sintéticas con los archivos, columnas y formatos del diccionario de datos de EPM.
+
+    Sirve para probar el adaptador (ice.epm) sin tocar los datos reales. Imita lo que describe el
+    diccionario: conceptos como texto de lista de Python, pagos por la plataforma, la foto de mora a
+    la fecha de corte, facturas "Cancelada" (pagadas y anuladas) y ajustes de facturas anteriores.
+    """
+    rng = np.random.default_rng(semilla)
+    corte = pd.Timestamp(corte or config.FECHA_CORTE)
+
+    # consumos.csv: hora local sin zona y fases separadas (servicio bifásico: A y B)
+    ami = t["ami"]
+    ts = pd.to_datetime(ami["ts"], format="mixed")
+    if ts.dt.tz is not None:
+        ts = ts.dt.tz_convert(config.ZONA_HORARIA).dt.tz_localize(None)
+    kvarh = ami["kvarh"] if "kvarh" in ami.columns else pd.Series(0.0, index=ami.index)
+    exceso = (kvarh - 0.5 * ami["kwh"]).clip(lower=0).round(4)   # reactiva por encima del 50 % de la activa
+    corriente = ami["corriente_a"] if "corriente_a" in ami.columns else pd.Series(np.nan, index=ami.index)
+    voltaje = ami["voltaje_v"] if "voltaje_v" in ami.columns else pd.Series(np.nan, index=ami.index)
+    consumos = pd.DataFrame({
+        "id_service": ami["id_hogar"], "date": ts.dt.strftime("%Y-%m-%d %H:00:00"), "cons": ami["kwh"],
+        "injec": ami["kwh_exportada"] if "kwh_exportada" in ami.columns else 0.0,
+        "reactive_in": kvarh, "reactive_in_ex": exceso,
+        "reactive_cap": rng.uniform(0, 0.01, len(ami)).round(4), "reactive_ex": exceso,
+        "ia": corriente / 2, "ib": corriente / 2, "ic": 0.0, "va": voltaje, "vb": voltaje, "vc": 0.0,
+    })
+
+    # facturas.csv: solo las emitidas al corte, con el pago tal como se veía ese día
+    f = t["facturas"].merge(t["pagos"][["id_hogar", "periodo", "fecha_pago"]], on=["id_hogar", "periodo"], how="left")
+    for col in ("fecha_emision", "fecha_vencimiento", "fecha_pago"):
+        f[col] = pd.to_datetime(f[col])
+    f = f[f["fecha_emision"] <= corte].reset_index(drop=True)
+    pagada = (f["fecha_pago"] <= corte).to_numpy()
+    usa_app = f["id_hogar"].map(t["hogares"].set_index("id_hogar")["usa_app"]).eq(True).to_numpy()
+    digital = pagada & usa_app & (rng.random(len(f)) < 0.85)
+    ajuste = rng.random(len(f)) < 0.05
+    alumbrado = 9_500
+
+    def conceptos(i: int, fila) -> str:
+        kwh, tarifa = float(fila.kwh_facturado), float(fila.tarifa_cop_kwh)
+        lista = [{"concept": "Energía activa", "quantity": kwh, "unit_value": tarifa,
+                  "total": round(kwh * tarifa), "asic_code": "FRT00001"}]
+        if fila.subsidio_cop > 0:
+            lista.append({"concept": "Subsidios", "quantity": min(kwh, config.CONSUMO_SUBSISTENCIA_KWH),
+                          "unit_value": float("nan"), "total": -int(fila.subsidio_cop), "asic_code": "FRT00001"})
+        if fila.contribucion_cop > 0:
+            lista.append({"concept": "Contribución", "quantity": kwh, "unit_value": float("nan"),
+                          "total": int(fila.contribucion_cop), "asic_code": "FRT00001"})
+        lista.append({"concept": "Alumbrado público", "quantity": 1, "unit_value": alumbrado,
+                      "total": alumbrado, "asic_code": "FRT00001"})
+        if ajuste[i]:   # corrige una factura anterior: no debe sumar a los kWh de esta
+            lista.append({"concept": "Ajuste energía activa", "quantity": -3.0, "unit_value": tarifa,
+                          "total": round(-3 * tarifa), "asic_code": "FRT00001"})
+        return str(lista)
+
+    lista_conceptos = [conceptos(i, fila) for i, fila in enumerate(f.itertuples(index=False))]
+    valor = f["valor_cop"] + alumbrado - np.where(ajuste, (3 * f["tarifa_cop_kwh"]).round(), 0)
+    estado = np.where(pagada, "Pagada", "Pendiente").astype(object)
+    estado[pagada & (rng.random(len(f)) < 0.05)] = "Cancelada"   # "cancelada" en el sentido de pagada
+    fecha_pago = f["fecha_pago"].where(pagada)
+    plataforma = ["" if not d else str([{"date": p.strftime("%Y-%m-%d"), "method": "pse", "payment_Value": float(v)}])
+                  for d, p, v in zip(digital, fecha_pago, valor)]
+    facturas = pd.DataFrame({
+        "id_service": f["id_hogar"], "id_account": "C" + f["id_hogar"].str[1:],
+        "date": f["fecha_emision"].dt.strftime("%Y-%m-%d"),
+        "date_expiration": f["fecha_vencimiento"].dt.strftime("%Y-%m-%d"),
+        "date_payment": fecha_pago.dt.strftime("%Y-%m-%d"), "state": estado,
+        "payment_value": valor.round(), "concepts": lista_conceptos, "platform_payments": plataforma,
+    })
+    # Dos facturas anuladas y reexpedidas: mismo hogar y mes, sin pago
+    anuladas = facturas.sample(n=min(2, len(facturas)), random_state=semilla).assign(
+        state="Cancelada", date_payment=np.nan, platform_payments="")
+    facturas = pd.concat([facturas, anuladas], ignore_index=True)
+
+    id_bill = pd.Series([f"F{i:04d}" for i in range(1, len(facturas) + 1)])
+    vence = pd.to_datetime(facturas["date_expiration"])
+    abierta = facturas["date_payment"].isna() & (vence < corte) & (facturas["state"] != "Cancelada")
+    hogares = sorted(t["hogares"]["id_hogar"])
+    return {
+        "consumos": consumos,
+        "facturas": facturas,
+        "dias_mora": pd.DataFrame({"id_bill": id_bill[abierta], "due_date": facturas.loc[abierta, "date_expiration"],
+                                   "days": (corte - vence[abierta]).dt.days}),
+        "fecha_pago": pd.DataFrame({"id_bill": id_bill, "id_service": facturas["id_service"]}),
+        "cuentas": pd.DataFrame({"id_account": ["C" + h[1:] for h in hogares], "account_category": "Natural",
+                                 "id_service": hogares}),
+    }
+
+
+def generar(salida: Path | str | None = None, formato: str = "canonico", **kwargs) -> dict[str, Path]:
+    """Escribe las tablas sintéticas como CSV en `salida` (formato canónico o el de EPM)."""
+    salida = Path(salida or ("data/sintetico/epm" if formato == "epm" else "data/sintetico"))
     salida.mkdir(parents=True, exist_ok=True)
+    tablas = generar_tablas(**kwargs)
+    if formato == "epm":
+        tablas = a_formato_epm(tablas)
     rutas = {}
-    for nombre, df in generar_tablas(**kwargs).items():
+    for nombre, df in tablas.items():
         rutas[nombre] = salida / f"{nombre}.csv"
         df.to_csv(rutas[nombre], index=False)
     return rutas
@@ -289,12 +383,14 @@ def main() -> None:
     p.add_argument("--hogares", type=int, default=22)
     p.add_argument("--meses", type=int, default=18)
     p.add_argument("--semilla", type=int, default=42)
-    p.add_argument("--salida", default="data/sintetico")
+    p.add_argument("--salida", default=None, help="por defecto data/sintetico (o data/sintetico/epm)")
+    p.add_argument("--formato", choices=["canonico", "epm"], default="canonico",
+                   help="epm: los 5 archivos del diccionario de datos de EPM, para probar el adaptador")
     p.add_argument("--limpio", action="store_true", help="sin suciedad a propósito")
     a = p.parse_args()
     t0 = time.perf_counter()
-    rutas = generar(a.salida, n_hogares=a.hogares, meses=a.meses, semilla=a.semilla, sucio=not a.limpio)
-    print(f"Datos sintéticos en {a.salida}/ ({time.perf_counter() - t0:.1f} s)")
+    rutas = generar(a.salida, a.formato, n_hogares=a.hogares, meses=a.meses, semilla=a.semilla, sucio=not a.limpio)
+    print(f"Datos sintéticos en {next(iter(rutas.values())).parent}/ ({time.perf_counter() - t0:.1f} s)")
     for nombre, ruta in rutas.items():
         print(f"  {nombre}.csv  {ruta.stat().st_size / 1e6:.1f} MB")
 

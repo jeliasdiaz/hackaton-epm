@@ -1,0 +1,100 @@
+"""Adaptador del formato de EPM: ida y vuelta con datos sintéticos (nunca con los reales)."""
+import numpy as np
+import pandas as pd
+import pytest
+
+from ice import config, epm, portafolio, sintetico
+from ice.cargar import cargar, normalizar
+
+# Los sintéticos vencen el 20 de cada mes. Un corte justo después de un vencimiento deja facturas
+# vencidas y sin pagar (la foto real de dias_mora.csv trae 32); el corte real (día 14) deja
+# facturas sin vencer, sin desenlace todavía.
+CORTE = pd.Timestamp("2026-05-23")
+
+
+@pytest.fixture(scope="module")
+def sinteticos():
+    return sintetico.generar_tablas(22, 12, semilla=3, sucio=False)
+
+
+@pytest.fixture(scope="module")
+def ida_y_vuelta(sinteticos):
+    crudas = sintetico.a_formato_epm(sinteticos, corte=CORTE)
+    return sinteticos, crudas, normalizar(epm.a_canonico(crudas, corte=CORTE, verbose=False))
+
+
+def test_consumos_vuelven_igual(ida_y_vuelta):
+    t, _, c = ida_y_vuelta
+    assert len(c["ami"]) == len(t["ami"])
+    assert c["ami"]["kwh"].sum() == pytest.approx(t["ami"]["kwh"].sum())
+    assert c["ami"]["kwh_exportada"].sum() == pytest.approx(t["ami"]["kwh_exportada"].sum())
+    assert c["ami"]["corriente_a"].sum() == pytest.approx(t["ami"]["corriente_a"].sum())   # suma de fases
+    assert c["ami"]["voltaje_v"].mean() == pytest.approx(t["ami"]["voltaje_v"].mean())     # fases sin uso en 0
+
+
+def test_kwh_y_estrato_salen_de_los_conceptos(ida_y_vuelta):
+    t, _, c = ida_y_vuelta
+    orig = t["facturas"].set_index(["id_hogar", "periodo"])
+    nuevo = c["facturas"].set_index(["id_hogar", "periodo"])
+    assert nuevo.index.isin(orig.index).all()               # periodo = mes de emisión − 1
+    kwh = orig.loc[nuevo.index, "kwh_facturado"].to_numpy()
+    assert np.allclose(nuevo["kwh_facturado"].to_numpy(), kwh)   # los "Ajuste …" no suman
+    estrato = portafolio.derivar_estrato(c["facturas"])
+    solar = t["verdad"].set_index("id_hogar")["solar"]
+    sin_solar = estrato.index[~solar.loc[estrato.index].to_numpy()]
+    verdad = t["hogares"].set_index("id_hogar")["estrato"].clip(upper=5)   # la contribución no separa el 5 del 6
+    assert (estrato[sin_solar] == verdad[sin_solar]).all()
+
+
+def test_mora_a_la_fecha_de_corte(ida_y_vuelta):
+    _, crudas, c = ida_y_vuelta
+    p = c["pagos"].merge(c["facturas"][["id_hogar", "periodo", "fecha_vencimiento"]], on=["id_hogar", "periodo"])
+    pagadas = p["fecha_pago"].notna()
+    esperado = (p["fecha_pago"] - p["fecha_vencimiento"]).dt.days.clip(lower=0)
+    assert (p.loc[pagadas, "dias_mora"] == esperado[pagadas]).all()
+    abiertas = ~pagadas & (p["fecha_vencimiento"] < CORTE)
+    assert abiertas.sum() >= 3                                     # la prueba sí ejercita este caso
+    assert (p.loc[abiertas, "dias_mora"] == (CORTE - p.loc[abiertas, "fecha_vencimiento"]).dt.days).all()
+    assert abiertas.sum() == len(crudas["dias_mora"])               # cuadra con la foto de dias_mora.csv
+
+
+def test_sin_desenlace_con_el_corte_real(sinteticos):
+    crudas = sintetico.a_formato_epm(sinteticos)                    # corte de config: 14 de septiembre
+    c = normalizar(epm.a_canonico(crudas, verbose=False))
+    p = c["pagos"].merge(c["facturas"][["id_hogar", "periodo", "fecha_vencimiento"]], on=["id_hogar", "periodo"])
+    sin_desenlace = p["dias_mora"].isna()
+    assert sin_desenlace.sum() >= 3
+    assert (p.loc[sin_desenlace, "fecha_vencimiento"] >= pd.Timestamp(config.FECHA_CORTE)).all()
+    assert p.loc[sin_desenlace, "fecha_pago"].isna().all()
+
+
+def test_canceladas_sin_pago_se_descartan(ida_y_vuelta):
+    _, crudas, c = ida_y_vuelta
+    f = crudas["facturas"]
+    anuladas = (f["state"] == "Cancelada") & f["date_payment"].isna()
+    assert anuladas.sum() == 2 and (f["state"] == "Cancelada").sum() > 2   # también hay canceladas pagadas
+    assert len(c["facturas"]) == len(f) - anuladas.sum()
+    assert not c["facturas"].duplicated(["id_hogar", "periodo"]).any()
+
+
+def test_uso_de_la_app_sin_fuga(ida_y_vuelta):
+    from ice import pago
+    _, _, c = ida_y_vuelta
+    f = pago.tabla_facturas(c["facturas"], c["pagos"], c["hogares"])
+    primera = f.groupby("id_hogar").head(1)
+    assert (primera["usa_app"] == 0).all()   # en la primera factura aún no se sabe si paga por la app
+
+
+def test_lee_los_csv_del_formato_epm(tmp_path):
+    t = sintetico.generar_tablas(4, 3, semilla=5)   # sucio: duplicados, errores y horas en UTC
+    for nombre, df in sintetico.a_formato_epm(t).items():
+        df.to_csv(tmp_path / f"{nombre}.csv", index=False)
+    tablas = cargar(tmp_path)
+    assert {"ami", "facturas", "pagos", "hogares"} <= set(tablas)
+    assert tablas["ami"]["ts"].dt.tz is None
+
+
+def test_listas_de_python_vacias_o_ilegibles():
+    assert epm._lista("[{'concept': 'Subsidios', 'unit_value': nan}]") == [{"concept": "Subsidios", "unit_value": None}]
+    assert epm._lista("") == [] and epm._lista(float("nan")) == []
+    assert epm._lista("esto no es una lista") is None

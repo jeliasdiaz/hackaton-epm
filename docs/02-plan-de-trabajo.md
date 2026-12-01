@@ -37,7 +37,7 @@ Los dos deben poder explicar y defender todo (términos §13).
 | Hora | Qué | Quién |
 |---|---|---|
 | 8:00–10:00 | Inauguración. Anotar todo lo que cambie los supuestos de `01-problema.md` | los dos |
-| 10:00–11:30 | Descargar el .zip a `data/raw/` y correr `uv run python -m ice.cargar data/raw --describir`. Pegarle a Claude solo esa salida (metadatos); Claude llena `MAPEO_REAL`. Después, `uv run python -m ice.pipeline --datos data/raw`, que imprime el reporte de calidad y los resultados agregados | Yader |
+| 10:00–11:30 | Descargar el .zip a `data/raw/` y correr `uv run python -m ice.cargar data/raw --describir`. Pegarle a Claude solo esa salida (metadatos) para confirmar que cuadra con el diccionario de datos; el adaptador `ice/epm.py` ya lee ese formato. Después, `uv run python -m ice.pipeline --datos data/raw`, que imprime las notas del adaptador (conteos), el reporte de calidad y los resultados agregados | Yader |
 | 11:30–14:00 | Exploración: Claude prepara los gráficos con una guía de qué buscar; Yader los lee y cuenta lo que ve. Actualizar la lista de verificación de `01-problema.md` | Yader |
 | 11:30–14:00 | Matriz señal → producto con el portafolio real | José |
 | 14:00–19:00 | Perfiles, carga base y señales de uso | Yader + Claude |

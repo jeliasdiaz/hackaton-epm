@@ -5,8 +5,13 @@ Primer paso con los datos reales (lo corre el equipo, no Claude):
     uv run python -m ice.cargar data/raw --describir
 
 Imprime solo metadatos: archivos, filas, columnas, tipos, % de vacíos, cuántos valores
-distintos tiene cada columna y rango de fechas.
-Con esa salida se llena MAPEO_REAL.
+distintos tiene cada columna y rango de fechas. Sirve para confirmar que los archivos
+cuadran con el diccionario de datos antes de correr el pipeline.
+
+Formatos que reconoce `cargar`:
+- canónico (ami.csv, facturas.csv…): los datos sintéticos de ice.sintetico;
+- EPM (consumos.csv, facturas.csv, dias_mora.csv, fecha_pago.csv, cuentas.csv): el del
+  diccionario de datos de la hackatón, traducido por ice.epm.
 """
 from __future__ import annotations
 
@@ -15,13 +20,8 @@ from pathlib import Path
 
 import pandas as pd
 
-from ice import config
+from ice import config, epm
 from ice.esquema import TABLAS, validar
-
-# Traducción del formato real al canónico. Se llena el martes con los nombres reales:
-#   "ami": {"archivo": "consumo", "columnas": {"ID_CLIENTE": "id_hogar", "FECHA_HORA": "ts", "ACTIVA": "kwh"}},
-# "archivo" es un pedazo del nombre del CSV; "columnas" va de nombre real a nombre canónico.
-MAPEO_REAL: dict[str, dict] = {}
 
 EXTRAS_SINTETICOS = ("temperatura", "verdad")
 
@@ -88,20 +88,19 @@ def cargar(ruta: Path | str) -> dict[str, pd.DataFrame]:
     if (ruta / "ami.csv").exists():   # formato canónico: datos sintéticos
         nombres = (*TABLAS, *EXTRAS_SINTETICOS)
         crudas = {t: leer_csv(ruta / f"{t}.csv") for t in nombres if (ruta / f"{t}.csv").exists()}
-    else:
-        if not MAPEO_REAL:
-            raise RuntimeError(
-                "MAPEO_REAL está vacío. Corre `uv run python -m ice.cargar <carpeta> --describir`, "
-                "pégale a Claude solo esa salida (metadatos) y con eso se llena el mapeo.")
-        crudas = {}
-        for tabla, spec in MAPEO_REAL.items():
-            candidatos = [p for p in ruta.rglob("*.csv") if spec["archivo"].lower() in p.name.lower()]
-            if len(candidatos) != 1:
-                raise RuntimeError(f"Para '{tabla}' se esperaba 1 CSV con '{spec['archivo']}' "
-                                   f"en el nombre y hay {len(candidatos)}.")
-            df = leer_csv(candidatos[0]).rename(columns=spec["columnas"])
-            crudas[tabla] = df[[c for c in dict.fromkeys(spec["columnas"].values()) if c in df.columns]]
-    return normalizar(crudas)
+        return normalizar(crudas)
+
+    csv = list(ruta.rglob("*.csv"))
+    encontrados = {nombre: [p for p in csv if p.name.lower() == f"{nombre}.csv"] for nombre in epm.ARCHIVOS}
+    if not encontrados["consumos"]:
+        raise RuntimeError(
+            f"No reconozco el formato de {ruta}/: se esperaba ami.csv (sintéticos) o consumos.csv (EPM). "
+            "Corre `uv run python -m ice.cargar <carpeta> --describir` y pégale a Claude solo esa salida.")
+    repetidos = [f"{n}.csv ({len(p)})" for n, p in encontrados.items() if len(p) > 1]
+    if repetidos:
+        raise RuntimeError(f"Hay archivos repetidos en {ruta}/: {', '.join(repetidos)}. Deja uno de cada uno.")
+    crudas = {nombre: leer_csv(p[0]) for nombre, p in encontrados.items() if p}
+    return normalizar(epm.a_canonico(crudas))
 
 
 # --- Normalización -------------------------------------------------------------------

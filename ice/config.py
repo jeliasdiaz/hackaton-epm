@@ -34,6 +34,10 @@ UMBRAL_MOTOR_HORAS_SEMANA = 2.5  # horas de motor por semana para marcar lavado 
 # --- Pago ------------------------------------------------------------------------------
 MORA_DIAS_UMBRAL = 0             # mora = días de mora > umbral ⚠️ confirmar
 MESES_ENTRENAMIENTO = 12         # validación temporal: entrena con los primeros 12 periodos
+# Formato de EPM (diccionario de datos de la hackatón)
+FECHA_CORTE = "2026-09-14"       # extracción de facturación y mora: lo que vence después aún no tiene desenlace
+DESFASE_PERIODO_MESES = 1        # ⚠️ la factura emitida en un mes cobra el consumo del anterior; lo confirma
+                                 #    la conciliación medidor vs factura del reporte de calidad
 
 # --- Tarifa ----------------------------------------------------------------------------
 CONSUMO_SUBSISTENCIA_KWH = 130   # ⚠️ municipios a 1.000 msnm o más

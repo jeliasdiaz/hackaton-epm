@@ -58,7 +58,12 @@ def tabla_facturas(facturas: pd.DataFrame, pagos: pd.DataFrame, hogares: pd.Data
     else:
         f["pct_subsidio"] = 0.0
     f["es_prima"] = f["fecha_vencimiento"].dt.month.isin([6, 12]).astype(float)
-    if hogares is not None and "usa_app" in hogares.columns:
+    if "pago_digital" in f.columns:
+        # ¿Ya había pagado alguna factura ANTERIOR por la plataforma? La actual no cuenta:
+        # pagarla por la app implica haberla pagado, y eso sería fuga de información.
+        previo = g["pago_digital"].shift(1).astype(float).fillna(0)
+        f["usa_app"] = previo.groupby(f["id_hogar"]).cummax()
+    elif hogares is not None and "usa_app" in hogares.columns:
         f["usa_app"] = f["id_hogar"].map(hogares.set_index("id_hogar")["usa_app"]).astype(float)
     else:
         f["usa_app"] = 0.0
@@ -135,7 +140,10 @@ def coeficientes(modelo: Pipeline | None) -> dict:
 
 
 def siguiente(f: pd.DataFrame) -> pd.DataFrame:
-    """Variables de la PRÓXIMA factura de cada hogar, con lo que ya se sabe hoy."""
+    """Variables de la PRÓXIMA factura de cada hogar, con lo que ya se sabe hoy.
+
+    Si la última factura aún no tiene desenlace (vence después del corte), la próxima es esa
+    misma: sus variables ya se conocen. Si no, se arma la siguiente a partir de la última."""
     g = f.groupby("id_hogar")
     ultima = g.tail(1).set_index("id_hogar")
     s = pd.DataFrame(index=ultima.index)
@@ -150,6 +158,8 @@ def siguiente(f: pd.DataFrame) -> pd.DataFrame:
     s["es_prima"] = (ultima["fecha_vencimiento"].dt.month % 12 + 1).isin([6, 12]).astype(float)
     s["usa_app"] = ultima["usa_app"]
     s["valor_ref_cop"] = g.tail(3).groupby("id_hogar")["valor_cop"].mean()
+    pendiente = ultima["mora"].isna()
+    s.loc[pendiente, VARIABLES] = ultima.loc[pendiente, VARIABLES]
     return s
 
 

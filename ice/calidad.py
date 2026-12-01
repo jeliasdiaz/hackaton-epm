@@ -64,12 +64,16 @@ def reporte(tablas: dict[str, pd.DataFrame], ami: pd.DataFrame, conteos: dict) -
 
     if "facturas" in tablas and "pagos" in tablas:
         pagos = tablas["pagos"]
-        mora = pagos["dias_mora"] > config.MORA_DIAS_UMBRAL
-        por_hogar_mora = mora.groupby(pagos["id_hogar"]).sum()
+        conocida = pagos["dias_mora"].notna()   # las que vencen después del corte aún no tienen desenlace
+        dias = pagos.loc[conocida, "dias_mora"]
+        mora = dias > config.MORA_DIAS_UMBRAL
+        por_hogar_mora = mora.groupby(pagos.loc[conocida, "id_hogar"]).sum()
         r["pago"] = {
             "facturas": int(len(tablas["facturas"])),
             "periodos": int(tablas["facturas"]["periodo"].nunique()),
-            "pct_facturas_en_mora": round(float(mora.mean()), 3),
+            "facturas_sin_desenlace": int((~conocida).sum()),
+            "pct_facturas_en_mora": round(float(mora.mean()), 3) if len(mora) else None,
+            "dias_mora_si_hay_mora": _resumen(dias[mora]) if mora.any() else None,
             "hogares_con_alguna_mora": int((por_hogar_mora > 0).sum()),
             "hogares_sin_mora": int((por_hogar_mora == 0).sum()),
         }
@@ -78,20 +82,29 @@ def reporte(tablas: dict[str, pd.DataFrame], ami: pd.DataFrame, conteos: dict) -
 
 
 def _conciliacion(ami: pd.DataFrame, facturas: pd.DataFrame) -> dict:
-    """¿La suma horaria del medidor cuadra con los kWh facturados? Solo meses casi completos."""
+    """¿La suma horaria del medidor cuadra con los kWh facturados? Solo meses casi completos.
+
+    También compara cada mes del medidor con la factura del mes anterior y del siguiente: si una
+    de esas cuadra mejor, el periodo de las facturas está corrido (config.DESFASE_PERIODO_MESES)."""
     neto = ami["kwh"] - (ami["kwh_exportada"].fillna(0) if "kwh_exportada" in ami.columns else 0)
     periodo = ami["ts"].dt.to_period("M")
     mes = pd.DataFrame({"kwh": neto, "periodo": periodo, "id_hogar": ami["id_hogar"]}).groupby(
         ["id_hogar", "periodo"]).agg(kwh=("kwh", "sum"), horas=("kwh", "size")).reset_index()
     horas_mes = mes["periodo"].dt.days_in_month * 24
-    completos = mes[mes["horas"] / horas_mes >= 0.95].assign(periodo=lambda d: d["periodo"].astype(str))
-    j = completos.merge(facturas[["id_hogar", "periodo", "kwh_facturado"]], on=["id_hogar", "periodo"])
-    error = (j["kwh"] - j["kwh_facturado"]).abs() / j["kwh_facturado"].replace(0, np.nan)
-    error = error.dropna()
+    completos = mes[mes["horas"] / horas_mes >= 0.95]
+    errores = {}
+    for desfase in (0, -1, 1):
+        c = completos.assign(periodo=(completos["periodo"] + desfase).astype(str))
+        j = c.merge(facturas[["id_hogar", "periodo", "kwh_facturado"]], on=["id_hogar", "periodo"])
+        errores[desfase] = ((j["kwh"] - j["kwh_facturado"]).abs() / j["kwh_facturado"].replace(0, np.nan)).dropna()
+    error = errores[0]
     if error.empty:
         return {"meses_comparados": 0}
+    medianas = {d: float(e.median()) for d, e in errores.items() if len(e)}
     return {"meses_comparados": int(len(error)), "error_mediano": round(float(error.median()), 3),
-            "error_p90": round(float(error.quantile(0.9)), 3)}
+            "error_p90": round(float(error.quantile(0.9)), 3),
+            "error_mediano_por_desfase": {f"{d:+d}": round(m, 3) for d, m in medianas.items()},
+            "desfase_que_mejor_cuadra": int(min(medianas, key=medianas.get))}
 
 
 def imprimir(r: dict) -> None:
@@ -109,10 +122,19 @@ def imprimir(r: dict) -> None:
     print(f"Columnas del AMI: {', '.join(a['columnas'])}")
     if "pago" in r:
         p = r["pago"]
-        print(f"Facturas: {p['facturas']} en {p['periodos']} periodos · {p['pct_facturas_en_mora']:.0%} en mora · "
+        pct = f"{p['pct_facturas_en_mora']:.0%}" if p["pct_facturas_en_mora"] is not None else "—"
+        print(f"Facturas: {p['facturas']} en {p['periodos']} periodos · {pct} en mora "
+              f"({p['facturas_sin_desenlace']} sin desenlace al corte) · "
               f"{p['hogares_con_alguna_mora']} hogares con alguna mora, {p['hogares_sin_mora']} sin mora")
+        if p["dias_mora_si_hay_mora"]:
+            d = p["dias_mora_si_hay_mora"]
+            print(f"Días de mora cuando hay mora: min {d['min']:.0f} · mediana {d['mediana']:.0f} · max {d['max']:.0f}")
     if r.get("conciliacion", {}).get("meses_comparados"):
         k = r["conciliacion"]
         estado = "OK" if k["error_mediano"] < 0.05 else "REVISAR"
         print(f"Medidor vs factura ({k['meses_comparados']} meses completos): error mediano {k['error_mediano']:.1%}, "
               f"p90 {k['error_p90']:.1%} → {estado}")
+        d = k["desfase_que_mejor_cuadra"]
+        if d:
+            print(f"  REVISAR: cuadra mejor la factura de {d:+d} mes ({k['error_mediano_por_desfase']}). "
+                  f"Súmale {d:+d} a DESFASE_PERIODO_MESES en ice/config.py.")
