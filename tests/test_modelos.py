@@ -72,11 +72,24 @@ def test_pago_sin_fuga_de_pagos_tardios(tablas):
     pd.testing.assert_frame_equal(a.loc[antes, pago.VARIABLES], b.loc[antes, pago.VARIABLES])
 
 
+def test_factura_abierta_bajo_el_umbral_no_tiene_desenlace(tablas):
+    """Abierta al corte con 20 días: con umbral 0 ya es mora; con umbral 30 todavía no se sabe."""
+    pagos = tablas["pagos"].copy()
+    j = pagos.index[0]
+    pagos.loc[j, "dias_mora"] = 20
+    pagos.loc[j, "fecha_pago"] = pd.NaT
+    clave = (pagos.loc[j, "id_hogar"], pagos.loc[j, "periodo"])
+    for umbral, esperado in ((0, 1.0), (30, None)):
+        f = pago.tabla_facturas(tablas["facturas"], pagos, tablas["hogares"], umbral=umbral)
+        mora = f.set_index(["id_hogar", "periodo"]).loc[clave, "mora"]
+        assert (pd.isna(mora) if esperado is None else mora == esperado)
+
+
 def test_pago_valida_contra_la_regla_simple(tablas):
     f = pago.tabla_facturas(tablas["facturas"], tablas["pagos"], tablas["hogares"])
     met = pago.validar(f)
     assert "hogares_nuevos" in met
-    assert "regla_mes_anterior" in met["hogares_nuevos"]
+    assert "regla_simple" in met["hogares_nuevos"]
     prob = pago.predecir(pago.entrenar(f), pago.siguiente(f))
     assert prob.between(0, 1).all()
 

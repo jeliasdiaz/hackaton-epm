@@ -4,8 +4,9 @@
 - Sin fuga de información: cada factura solo usa lo que se sabía al emitirla.
 - Validación doble: con meses posteriores (¿predice el futuro?) y con hogares que el modelo no
   vio (¿sirve para hogares nuevos? → escalabilidad).
-- Se compara con una regla simple, "repite lo del mes anterior": si no le gana, no sirve.
+- Se compara con una regla simple, "repite lo último que se sabía del hogar": si no le gana, no sirve.
 - Regresión logística: sus coeficientes se pueden explicar en el pitch.
+- Censura: una factura abierta al corte que aún no pasa el umbral no tiene desenlace (puede pasarlo).
 """
 from __future__ import annotations
 
@@ -19,11 +20,9 @@ from sklearn.preprocessing import StandardScaler
 
 from ice import config
 
-VARIABLES = ["mora_ant1", "mora_ant2", "tasa_mora_hist", "n_previas", "dias_mora_prom_hist",
+VARIABLES = ["mora_ultima_conocida", "tasa_mora_hist", "n_previas", "dias_mora_prom_hist",
              "valor_rel", "kwh_rel", "pct_subsidio", "es_prima", "usa_app"]
-
-
-HISTORIA = ["mora_ant1", "mora_ant2", "tasa_mora_hist", "dias_mora_prom_hist", "app_previa"]
+HISTORIA = ["mora_ultima_conocida", "tasa_mora_hist", "dias_mora_prom_hist", "app_previa"]
 
 
 def _media_movil_previa(f: pd.DataFrame, columna: str, ventana: int = 3) -> pd.Series:
@@ -36,7 +35,8 @@ def _historia_conocida(f: pd.DataFrame, umbral: float) -> pd.DataFrame:
 
     Los días de mora de una factura anterior cuentan solo hasta esa emisión: si se pagó después, o
     sigue sin pagar al corte, contar los días completos sería usar el futuro (fuga de información).
-    Lo mismo con el pago por la plataforma: cuenta solo si ya había ocurrido."""
+    Si una anterior seguía abierta y aún no pasaba el umbral, no se sabía si lo pasaría: no cuenta
+    para la última mora conocida ni para la tasa. El pago por la plataforma cuenta solo si ya había ocurrido."""
     emision = (f["fecha_emision"] if "fecha_emision" in f.columns
                else f["fecha_vencimiento"] - pd.Timedelta(days=15)).to_numpy("datetime64[ns]")
     vence = f["fecha_vencimiento"].to_numpy("datetime64[ns]")
@@ -49,11 +49,13 @@ def _historia_conocida(f: pd.DataFrame, umbral: float) -> pd.DataFrame:
         for k in range(1, len(idx)):
             i, previas = idx[k], idx[:k]
             transcurrido = (emision[i] - vence[previas]) / np.timedelta64(1, "D")
-            conocido = np.minimum(np.where(np.isnan(dias[previas]), np.inf, dias[previas]),
-                                  np.clip(transcurrido, 0, None))
-            tarde = conocido > umbral
+            d = np.where(np.isnan(dias[previas]), np.inf, dias[previas])
+            conocido = np.minimum(d, np.clip(transcurrido, 0, None))   # días de atraso sabidos al emitir
+            sabido = (d <= transcurrido) | (transcurrido > umbral)       # ¿ya se sabía si pasaba el umbral?
+            tarde = (conocido > umbral)[sabido]
             app = float((digital[previas] & (pagado[previas] < emision[i])).any()) if con_app else 0.0
-            salida[i] = [tarde[-1], tarde[-2] if k >= 2 else 0.0, tarde.mean(), conocido.mean(), app]
+            salida[i] = [tarde[-1] if len(tarde) else 0.0, tarde.mean() if len(tarde) else 0.0,
+                         conocido.mean(), app]
     return pd.DataFrame(salida, index=f.index, columns=HISTORIA)
 
 
@@ -65,9 +67,11 @@ def tabla_facturas(facturas: pd.DataFrame, pagos: pd.DataFrame, hogares: pd.Data
     columnas = ["id_hogar", "periodo", "dias_mora", *(["fecha_pago"] if "fecha_pago" in pagos.columns else [])]
     f = facturas.merge(pagos[columnas], on=["id_hogar", "periodo"], how="left")
     f = f.sort_values(["id_hogar", "periodo"]).reset_index(drop=True)
-    f["mora"] = np.where(f["dias_mora"].isna(), np.nan, (f["dias_mora"] > umbral).astype(float))
+    abierta = f["fecha_pago"].isna() if "fecha_pago" in f.columns else pd.Series(False, index=f.index)
+    sin_desenlace = f["dias_mora"].isna() | (abierta & (f["dias_mora"] <= umbral))
+    f["mora"] = np.where(sin_desenlace, np.nan, (f["dias_mora"] > umbral).astype(float))
     historia = _historia_conocida(f, umbral)
-    f[HISTORIA[:4]] = historia[HISTORIA[:4]]
+    f[HISTORIA[:3]] = historia[HISTORIA[:3]]
     f["n_previas"] = f.groupby("id_hogar").cumcount()
     f["valor_rel"] = f["valor_cop"] / _media_movil_previa(f, "valor_cop")
     f["kwh_rel"] = f["kwh_facturado"] / _media_movil_previa(f, "kwh_facturado")
@@ -86,7 +90,7 @@ def tabla_facturas(facturas: pd.DataFrame, pagos: pd.DataFrame, hogares: pd.Data
     else:
         f["usa_app"] = 0.0
     f[VARIABLES] = f[VARIABLES].replace([np.inf, -np.inf], np.nan)
-    return f.fillna({"mora_ant1": 0, "mora_ant2": 0, "tasa_mora_hist": 0, "dias_mora_prom_hist": 0,
+    return f.fillna({"mora_ultima_conocida": 0, "tasa_mora_hist": 0, "dias_mora_prom_hist": 0,
                      "valor_rel": 1, "kwh_rel": 1, "pct_subsidio": 0, "usa_app": 0})
 
 
@@ -115,7 +119,7 @@ def validar(f: pd.DataFrame, semilla: int = 42) -> dict:
     """Métricas del modelo y de la regla simple, con meses posteriores y con hogares nuevos."""
     d = f.dropna(subset=["mora"]).reset_index(drop=True)
     X, y = d[VARIABLES].to_numpy(float), d["mora"].to_numpy(int)
-    regla = d["mora_ant1"].to_numpy(float)
+    regla = d["mora_ultima_conocida"].to_numpy(float)
     res: dict = {"facturas": int(len(d)), "hogares": int(d["id_hogar"].nunique()),
                  "prevalencia_mora": round(float(y.mean()), 3) if len(y) else None}
 
@@ -129,7 +133,7 @@ def validar(f: pd.DataFrame, semilla: int = 42) -> dict:
                 "prueba_desde": corte, "facturas_prueba": int((~ent).sum()),
                 "modelo": {**_metricas(y[~ent], p), "brier": round(float(brier_score_loss(y[~ent], p)), 3),
                            "ic95_auc_pr": _intervalo_auc_pr(y[~ent], p, semilla)},
-                "regla_mes_anterior": _metricas(y[~ent], regla[~ent]),
+                "regla_simple": _metricas(y[~ent], regla[~ent]),
             }
 
     n_grupos = min(5, d["id_hogar"].nunique())
@@ -139,14 +143,14 @@ def validar(f: pd.DataFrame, semilla: int = 42) -> dict:
             if len(np.unique(y[ent])) == 2:
                 fuera[prueba] = _modelo().fit(X[ent], y[ent]).predict_proba(X[prueba])[:, 1]
         ok = ~np.isnan(fuera)
-        res["hogares_nuevos"] = {"modelo": _metricas(y[ok], fuera[ok]), "regla_mes_anterior": _metricas(y[ok], regla[ok])}
+        res["hogares_nuevos"] = {"modelo": _metricas(y[ok], fuera[ok]), "regla_simple": _metricas(y[ok], regla[ok])}
     return res
 
 
 def comparar_umbrales(facturas: pd.DataFrame, pagos: pd.DataFrame, hogares: pd.DataFrame | None = None,
                       semilla: int = 42, umbrales=None) -> list[dict]:
     """Con cada definición de mora (días de atraso > umbral): qué parte de las facturas cae y si el
-    modelo le gana a la regla "repite lo del mes anterior". Sirve para elegir la definición."""
+    modelo le gana a la regla simple (repite lo último que se sabía). Sirve para elegir la definición."""
     filas = []
     for u in umbrales or config.UMBRALES_MORA_A_COMPARAR:
         v = validar(tabla_facturas(facturas, pagos, hogares, umbral=u), semilla)
@@ -154,7 +158,7 @@ def comparar_umbrales(facturas: pd.DataFrame, pagos: pd.DataFrame, hogares: pd.D
         for prueba in ("meses_posteriores", "hogares_nuevos"):
             if prueba in v:
                 fila[prueba] = {"modelo_auc": v[prueba]["modelo"]["auc"],
-                                "regla_auc": v[prueba]["regla_mes_anterior"]["auc"]}
+                                "regla_auc": v[prueba]["regla_simple"]["auc"]}
         filas.append(fila)
     return filas
 
@@ -181,8 +185,7 @@ def siguiente(f: pd.DataFrame) -> pd.DataFrame:
     g = f.groupby("id_hogar")
     ultima = g.tail(1).set_index("id_hogar")
     s = pd.DataFrame(index=ultima.index)
-    s["mora_ant1"] = ultima["mora"].fillna(0)
-    s["mora_ant2"] = ultima["mora_ant1"]
+    s["mora_ultima_conocida"] = ultima["mora"].fillna(0)
     s["n_previas"] = g.size()
     s["tasa_mora_hist"] = g["mora"].mean().fillna(0)
     s["dias_mora_prom_hist"] = g["dias_mora"].mean().fillna(0)

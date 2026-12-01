@@ -79,19 +79,33 @@ def test_canceladas_sin_pago_se_descartan(ida_y_vuelta):
     assert not c["facturas"].duplicated(["id_hogar", "periodo"]).any()
 
 
-def test_cancelada_que_esta_en_dias_mora_es_mora(ida_y_vuelta):
+@pytest.mark.parametrize("estado, abono", [("Cancelada", False), ("Pendiente", True)])
+def test_lo_que_epm_tiene_en_mora_sigue_abierto(ida_y_vuelta, estado, abono):
+    """Una cancelada sin pago, o una pendiente con abono parcial (trae fecha de pago), que están en
+    dias_mora.csv siguen vencidas y sin pagar: ni anuladas ni saldadas."""
     _, crudas, _ = ida_y_vuelta
     crudas = {k: v.copy() for k, v in crudas.items()}
     f, dm, puente = crudas["facturas"], crudas["dias_mora"], crudas["fecha_pago"]
     hogar = puente.set_index("id_bill").loc[dm["id_bill"].iloc[0], "id_service"]
     fila = f.index[(f["id_service"] == hogar) & (f["date_expiration"] == dm["due_date"].iloc[0])
                    & f["date_payment"].isna()][0]
-    f.loc[fila, "state"] = "Cancelada"       # EPM la tiene en mora: no es una anulada
+    f.loc[fila, "state"] = estado
+    if abono:
+        f.loc[fila, "date_payment"] = dm["due_date"].iloc[0]
     c = normalizar(epm.a_canonico(crudas, corte=CORTE, verbose=False))
     p = c["pagos"].merge(c["facturas"][["id_hogar", "periodo", "fecha_vencimiento"]], on=["id_hogar", "periodo"])
     vence = pd.Timestamp(dm["due_date"].iloc[0])
     sigue = p[(p["id_hogar"] == hogar) & (p["fecha_vencimiento"] == vence)]
     assert len(sigue) == 1 and sigue["dias_mora"].iloc[0] == (CORTE - vence).days
+    assert sigue["fecha_pago"].isna().all()
+
+
+def test_periodos_sin_choques_cuando_la_emision_se_corre():
+    hogar = pd.Series(["H01"] * 5)
+    emision = pd.Series(pd.to_datetime(["2025-05-19", "2025-06-18", "2025-07-17", "2025-08-16", "2025-09-15"]))
+    assert list(epm._periodos(hogar, emision, 18)) == ["2025-05", "2025-06", "2025-07", "2025-08", "2025-09"]
+    reexpedida = pd.Series(pd.to_datetime(["2025-05-19", "2025-05-24", "2025-06-18"]))   # dos en 5 días
+    assert list(epm._periodos(hogar[:3], reexpedida, 18)) == ["2025-05", "2025-05", "2025-06"]
 
 
 def test_portafolio_con_la_matriz_de_senales(ida_y_vuelta):

@@ -119,6 +119,7 @@ def correr_tablas(tablas: dict[str, pd.DataFrame], salida: Path | str, semilla: 
                 "kendall_tau_minimo_sensibilidad": round(tau_min, 3)},
         "portafolio": recomendaciones["nombre"].value_counts().to_dict(),
         "estrato": {str(k): int(v) for k, v in estrato.value_counts(dropna=False).sort_index().items()},
+        "estrato_diagnostico": portafolio.diagnostico_estrato(tablas["facturas"]),
         "nino": {"base": base_escala, "escenarios": escenarios.to_dict("records"),
                  "riesgo_tarifario": riesgo.to_dict("records")},
         "segundos": round(time.perf_counter() - t0, 1),
@@ -160,10 +161,10 @@ def imprimir(r: dict, salida: Path) -> None:
     if "meses_posteriores" in g:
         t = g["meses_posteriores"]
         print(f"Meses posteriores (desde {t['prueba_desde']}): modelo {_met(t['modelo'])} "
-              f"[IC95 AUC-PR {t['modelo']['ic95_auc_pr']}] · regla mes anterior {_met(t['regla_mes_anterior'])}")
+              f"[IC95 AUC-PR {t['modelo']['ic95_auc_pr']}] · regla simple {_met(t['regla_simple'])}")
     if "hogares_nuevos" in g:
         h = g["hogares_nuevos"]
-        print(f"Hogares nuevos: modelo {_met(h['modelo'])} · regla mes anterior {_met(h['regla_mes_anterior'])}")
+        print(f"Hogares nuevos: modelo {_met(h['modelo'])} · regla simple {_met(h['regla_simple'])}")
     print("Coeficientes:", ", ".join(f"{k} {v:+.2f}" for k, v in g["coeficientes"].items()))
     print("Según la definición de mora (AUC modelo / regla):")
     for u in g["por_umbral"]:
@@ -177,6 +178,8 @@ def imprimir(r: dict, salida: Path) -> None:
           f"tau mínimo con pesos ±{config.SENSIBILIDAD_PESOS:.0%}: {i['kendall_tau_minimo_sensibilidad']}")
     print("\n== Portafolio ==")
     print("Estrato (deducido del subsidio o la contribución):", ", ".join(f"{k}: {v}" for k, v in r["estrato"].items()))
+    for clave, valor in r.get("estrato_diagnostico", {}).items():
+        print(f"  {clave}: {valor}")
     print("Recomendaciones:", ", ".join(f"{k}: {v}" for k, v in r["portafolio"].items()))
     n = r["nino"]
     print(f"\n== El Niño ({n['base']}; episodio de {config.MESES_EPISODIO} meses) ==")

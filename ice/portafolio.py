@@ -41,6 +41,35 @@ def derivar_estrato(facturas: pd.DataFrame) -> pd.Series:
     return estrato.astype("Int64")
 
 
+def diagnostico_estrato(facturas: pd.DataFrame) -> dict:
+    """Agregados para juzgar el estrato deducido: cuánto subsidio y cuánta contribución tiene cada
+    hogar, si alguno tiene las dos (no debería) y con qué consumo de subsistencia (130 o 173 kWh)
+    cuadra mejor el subsidio (el correcto deja el % de subsidio más estable dentro de cada hogar)."""
+    if not {"subsidio_cop", "contribucion_cop", "tarifa_cop_kwh"} <= set(facturas.columns):
+        return {}
+    f = facturas[facturas["kwh_facturado"] > 0]
+
+    def resumen(s: pd.Series) -> dict:
+        return {"min": round(float(s.min()), 3), "mediana": round(float(s.median()), 3), "max": round(float(s.max()), 3)}
+
+    contribucion = (f["contribucion_cop"] / (f["kwh_facturado"] * f["tarifa_cop_kwh"])).groupby(f["id_hogar"]).median()
+    subsidio, dispersion = {}, {}
+    for s in (130, 173):
+        pct = f["subsidio_cop"] / (np.minimum(f["kwh_facturado"], s) * f["tarifa_cop_kwh"])
+        subsidio[s] = pct.groupby(f["id_hogar"]).median()
+        cv = pct.groupby(f["id_hogar"]).agg(lambda x: x.std() / x.mean() if x.mean() > 0 else np.nan)
+        dispersion[f"{s} kWh"] = round(float(cv.median()), 3) if cv.notna().any() else None
+    sub = subsidio[config.CONSUMO_SUBSISTENCIA_KWH]
+    return {
+        f"subsidio / ({config.CONSUMO_SUBSISTENCIA_KWH} kWh × tarifa), por hogar": resumen(sub),
+        "hogares con subsidio (> 5 %)": int((sub > 0.05).sum()),
+        "contribución / energía, por hogar": resumen(contribucion),
+        "hogares con contribución (> 5 %)": int((contribucion > 0.05).sum()),
+        "hogares con las dos": int(((sub > 0.05) & (contribucion > 0.05)).sum()),
+        "variación del % de subsidio dentro del hogar (CV mediano; menor = subsistencia correcta)": dispersion,
+    }
+
+
 def estrato_hogar(tablas: dict[str, pd.DataFrame]) -> pd.Series:
     h = tablas.get("hogares")
     if h is not None and "estrato" in h.columns and h["estrato"].notna().any():

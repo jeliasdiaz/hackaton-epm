@@ -12,9 +12,12 @@ Archivos (datos-reto.zip, más el portafolio que se publicó aparte):
 Decisiones (cada una deja su conteo en las notas que se imprimen):
 - Días de mora de cada factura: del vencimiento al pago, o hasta la fecha de corte si sigue sin
   pagar. Si vence después del corte y no se ha pagado, queda vacía: aún no se sabe y el modelo no la usa.
+- Saldada = con fecha de pago, sin seguir "Pendiente" y sin estar en dias_mora.csv. Una
+  "Pendiente" con fecha de pago es un abono parcial: la factura sigue abierta (EPM la tiene en mora).
 - "Cancelada" sin fecha de pago: si está en dias_mora.csv, EPM la cuenta en mora y se trata como
   vencida sin pagar; si no, se toma como anulada y se descarta. Con fecha de pago, es pagada.
-- Periodo (mes de consumo): el mes de la fecha de emisión menos config.DIAS_PERIODO_ANTES_DE_EMISION.
+- Periodo (mes de consumo): la primera factura de cada hogar se ancla en el mes de (emisión −
+  config.DIAS_PERIODO_ANTES_DE_EMISION) y las siguientes avanzan según el tiempo entre emisiones.
 - Conceptos: las entradas idénticas repetidas cuentan una vez. Si «Energía activa» aparece varias
   veces con la misma cantidad, son componentes de la tarifa sobre los mismos kWh (se suman los
   precios, no los kWh); con cantidades distintas, son bloques de consumo (se suman los kWh).
@@ -177,6 +180,20 @@ def _claves_mora(crudas: dict[str, pd.DataFrame], corte: pd.Timestamp) -> tuple[
                     "días que cuadran con la fecha de corte": f"{int(dias_ok.sum())} de {len(m)}"}
 
 
+def _periodos(hogar: pd.Series, emision: pd.Series, dias_antes: int) -> pd.Series:
+    """Mes de consumo de cada factura. La primera de cada hogar se ancla en (emisión − dias_antes) y
+    las siguientes avanzan según los meses que pasan entre emisiones. Así, si la fecha de emisión se
+    corre unos días, no quedan dos facturas en el mismo mes ni un mes vacío. Dos emisiones a menos de
+    ~15 días caen en el mismo mes (y luego se suman)."""
+    periodo = pd.Series("", index=emision.index, dtype=object)
+    orden = pd.DataFrame({"h": hogar.astype(str).str.strip(), "e": emision}).sort_values(["h", "e"])
+    for _, g in orden.groupby("h", sort=False):
+        ancla = (g["e"].iloc[0] - pd.Timedelta(days=dias_antes)).to_period("M")
+        meses = (g["e"].diff().dt.days / 30.44).round().fillna(0).astype(int).cumsum()
+        periodo[g.index] = [str(ancla + int(m)) for m in meses]
+    return periodo
+
+
 def _facturas_y_pagos(f: pd.DataFrame, corte: pd.Timestamp, dias_antes: int,
                       claves_mora: set) -> tuple[pd.DataFrame, pd.DataFrame, dict]:
     f = f.copy()
@@ -185,17 +202,22 @@ def _facturas_y_pagos(f: pd.DataFrame, corte: pd.Timestamp, dias_antes: int,
     hogar = f["id_service"].astype(str).str.strip()
     claves = pd.Series(list(zip(hogar, f["date_expiration"])), index=f.index)
     estado = f["state"].map(_norm) if "state" in f.columns else pd.Series("", index=f.index)
-    pagada = f["date_payment"].notna()
+    con_fecha = f["date_payment"].notna()
     en_dias_mora = claves.isin(claves_mora)
-    cancelada_sin_pago = (estado == "cancelada") & ~pagada
+    pendiente = estado == "pendiente"
+    # Saldada: con fecha de pago, sin seguir "Pendiente" (eso es un abono parcial) ni estar en la foto de mora.
+    pagada = con_fecha & ~pendiente & ~en_dias_mora
+    cancelada_sin_pago = (estado == "cancelada") & ~con_fecha
     anulada = cancelada_sin_pago & ~en_dias_mora
     sin_emision = f["date"].isna()
     vencida = f["date_expiration"] < corte
     abierta = ~pagada & vencida & ~anulada & ~sin_emision
     notas = {
         "facturas en el archivo": len(f),
-        "estado × fecha de pago": pd.crosstab(f["state"], pagada.map({True: "con fecha", False: "sin fecha"}))
+        "estado × fecha de pago": pd.crosstab(f["state"], con_fecha.map({True: "con fecha", False: "sin fecha"}))
                                   .to_dict("index") if "state" in f.columns else "sin columna state",
+        "pendientes con fecha de pago (abono parcial: siguen abiertas)": int((pendiente & con_fecha).sum()),
+        "con fecha de pago pero en dias_mora.csv (siguen abiertas)": int((con_fecha & en_dias_mora).sum()),
         "canceladas sin pago que están en dias_mora.csv (vencidas sin pagar)": int((cancelada_sin_pago & en_dias_mora).sum()),
         "canceladas sin pago que no están en dias_mora.csv (anuladas, se descartan)": int(anulada.sum()),
         "sin fecha de emisión (se descartan)": int(sin_emision.sum()),
@@ -228,7 +250,7 @@ def _facturas_y_pagos(f: pd.DataFrame, corte: pd.Timestamp, dias_antes: int,
             round(float(tarde[dias.notna()].mean()), 3) if dias.notna().any() else None,
     })
 
-    periodo = (f["date"] - pd.Timedelta(days=dias_antes)).dt.to_period("M").astype(str)
+    periodo = _periodos(f["id_service"], f["date"], dias_antes)
     valor = pd.to_numeric(f["payment_value"], errors="coerce")
     facturas = pd.DataFrame({
         "id_hogar": f["id_service"], "periodo": periodo, "fecha_emision": f["date"],
@@ -236,7 +258,8 @@ def _facturas_y_pagos(f: pd.DataFrame, corte: pd.Timestamp, dias_antes: int,
         "estado": f["state"] if "state" in f.columns else None, "pago_digital": digital,
     }).join(conceptos)
     pagos = pd.DataFrame({"id_hogar": f["id_service"], "periodo": periodo, "dias_mora": dias,
-                          "fecha_pago": f["date_payment"], "valor_pagado_cop": valor.where(pagada, 0.0)})
+                          "fecha_pago": f["date_payment"].where(pagada),   # fecha en que quedó saldada
+                          "valor_pagado_cop": valor.where(pagada, 0.0)})
 
     clave = ["id_hogar", "periodo"]
     repetidas = facturas.duplicated(clave, keep=False)
