@@ -23,6 +23,25 @@ from ice import config
 VARIABLES = ["mora_ultima_conocida", "tasa_mora_hist", "n_previas", "dias_mora_prom_hist",
              "valor_rel", "kwh_rel", "pct_subsidio", "es_prima", "usa_app"]
 HISTORIA = ["mora_ultima_conocida", "tasa_mora_hist", "dias_mora_prom_hist", "app_previa"]
+NOMBRES = {
+    "mora_ultima_conocida": "Última factura conocida en mora", "tasa_mora_hist": "% de facturas en mora antes",
+    "n_previas": "Facturas anteriores", "dias_mora_prom_hist": "Días de mora promedio antes",
+    "valor_rel": "Valor frente a sus 3 anteriores", "kwh_rel": "kWh frente a sus 3 anteriores",
+    "pct_subsidio": "% de subsidio", "es_prima": "Vence en mes de prima", "usa_app": "Paga por la plataforma digital",
+}
+# Cómo se calcula cada variable. Todas usan solo lo que se sabía el día en que se emitió la factura.
+DESCRIPCION = {
+    "mora_ultima_conocida": "1 si la última factura anterior con desenlace conocido cayó en mora; 0 si no.",
+    "tasa_mora_hist": "Fracción de sus facturas anteriores (con desenlace conocido) que cayeron en mora.",
+    "n_previas": "Cuántas facturas anteriores tiene el hogar en los datos.",
+    "dias_mora_prom_hist": "Días de atraso promedio de sus facturas anteriores, contados solo hasta la emisión.",
+    "valor_rel": "Valor de la factura / promedio de sus 3 anteriores (1 = igual). Para la próxima se supone 1; "
+                 "un alza de tarifa lo sube.",
+    "kwh_rel": "kWh facturados / promedio de sus 3 anteriores. Para la próxima se supone 1.",
+    "pct_subsidio": "Subsidio / (kWh facturados × tarifa).",
+    "es_prima": "1 si la factura vence en junio o diciembre (meses de prima); 0 si no.",
+    "usa_app": "1 si ya había pagado alguna factura anterior por la plataforma digital; 0 si no.",
+}
 
 
 def _media_movil_previa(f: pd.DataFrame, columna: str, ventana: int = 3) -> pd.Series:
@@ -115,6 +134,30 @@ def _intervalo_auc_pr(y: np.ndarray, p: np.ndarray, semilla: int, n: int = 300) 
     return [round(float(np.percentile(valores, q)), 3) for q in (2.5, 97.5)] if valores else None
 
 
+def _calibracion(y: np.ndarray, p: np.ndarray, cortes=(0.0, 0.2, 0.4, 0.6, 0.8, 1.0)) -> list[dict]:
+    """¿Es creíble la probabilidad? De las facturas a las que el modelo les dio entre 40 y 60 %,
+    ¿cuántas cayeron de verdad en mora? Si la probabilidad es creíble, cerca de la mitad."""
+    filas = []
+    for i, (a, b) in enumerate(zip(cortes[:-1], cortes[1:])):
+        m = (p >= a) & ((p < b) if i < len(cortes) - 2 else (p <= b))
+        if m.any():
+            filas.append({"desde": a, "hasta": b, "facturas": int(m.sum()),
+                          "predicho": round(float(p[m].mean()), 3), "observado": round(float(y[m].mean()), 3)})
+    return filas
+
+
+def _umbral_alto(y: np.ndarray, p: np.ndarray, umbrales=(0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9)) -> list[dict]:
+    """Si se llama "alta" a P(mora) ≥ umbral: qué parte de las facturas se marca, cuántas de las marcadas
+    cayeron en mora (precisión) y cuántas de las que cayeron en mora se marcaron (exhaustividad)."""
+    filas = []
+    for t in umbrales:
+        marcadas = p >= t
+        filas.append({"umbral": t, "pct_marcadas": round(float(marcadas.mean()), 3),
+                      "precision": round(float(y[marcadas].mean()), 3) if marcadas.any() else None,
+                      "exhaustividad": round(float(marcadas[y == 1].mean()), 3) if (y == 1).any() else None})
+    return filas
+
+
 def validar(f: pd.DataFrame, semilla: int = 42) -> dict:
     """Métricas del modelo y de la regla simple, con meses posteriores y con hogares nuevos."""
     d = f.dropna(subset=["mora"]).reset_index(drop=True)
@@ -134,6 +177,7 @@ def validar(f: pd.DataFrame, semilla: int = 42) -> dict:
                 "modelo": {**_metricas(y[~ent], p), "brier": round(float(brier_score_loss(y[~ent], p)), 3),
                            "ic95_auc_pr": _intervalo_auc_pr(y[~ent], p, semilla)},
                 "regla_simple": _metricas(y[~ent], regla[~ent]),
+                "calibracion": _calibracion(y[~ent], p), "umbral_alto": _umbral_alto(y[~ent], p),
             }
 
     n_grupos = min(5, d["id_hogar"].nunique())
@@ -143,7 +187,9 @@ def validar(f: pd.DataFrame, semilla: int = 42) -> dict:
             if len(np.unique(y[ent])) == 2:
                 fuera[prueba] = _modelo().fit(X[ent], y[ent]).predict_proba(X[prueba])[:, 1]
         ok = ~np.isnan(fuera)
-        res["hogares_nuevos"] = {"modelo": _metricas(y[ok], fuera[ok]), "regla_simple": _metricas(y[ok], regla[ok])}
+        res["hogares_nuevos"] = {"modelo": _metricas(y[ok], fuera[ok]), "regla_simple": _metricas(y[ok], regla[ok]),
+                                 "calibracion": _calibracion(y[ok], fuera[ok]),
+                                 "umbral_alto": _umbral_alto(y[ok], fuera[ok])}
     return res
 
 
@@ -175,6 +221,30 @@ def coeficientes(modelo: Pipeline | None) -> dict:
     if modelo is None:
         return {}
     return {v: round(float(c), 3) for v, c in zip(VARIABLES, modelo[-1].coef_[0])}
+
+
+def describir_modelo(modelo: Pipeline | None) -> dict:
+    """La fórmula completa: P = 1 / (1 + e^−z), con z = β0 + Σ βj · (xj − media_j) / desv_j."""
+    if modelo is None:
+        return {}
+    esc, reg = modelo[0], modelo[-1]
+    return {"intercepto": float(reg.intercept_[0]), "C": float(reg.C),
+            "variables": {v: {"coef": float(c), "media": float(m), "desv": float(s)}
+                          for v, c, m, s in zip(VARIABLES, reg.coef_[0], esc.mean_, esc.scale_)}}
+
+
+def explicar(modelo: Pipeline | None, sig: pd.DataFrame) -> pd.DataFrame:
+    """Desglose de la P(mora) de cada hogar: el valor de cada variable y su aporte a z."""
+    if modelo is None:
+        return pd.DataFrame(index=sig.index)
+    esc, reg = modelo[0], modelo[-1]
+    X = sig[VARIABLES].astype(float)
+    aportes = (X - esc.mean_) / esc.scale_ * reg.coef_[0]
+    t = X.join(aportes.add_prefix("aporte_"))
+    t["intercepto"] = float(reg.intercept_[0])
+    t["z"] = t["intercepto"] + aportes.sum(axis=1)
+    t["prob_mora"] = 1 / (1 + np.exp(-t["z"]))
+    return t
 
 
 def siguiente(f: pd.DataFrame) -> pd.DataFrame:
