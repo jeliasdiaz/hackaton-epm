@@ -132,6 +132,15 @@ def test_lee_los_csv_del_formato_epm(tmp_path):
     assert tablas["ami"]["ts"].dt.tz is None
 
 
+def test_portafolio_publicado_aparte_en_la_carpeta_de_arriba(tmp_path):
+    """El portafolio se publicó aparte del .zip: si no está junto a los datos, se toma de la carpeta de arriba."""
+    datos = tmp_path / "datos-reto"
+    datos.mkdir()
+    for nombre, df in sintetico.a_formato_epm(sintetico.generar_tablas(4, 3, semilla=5)).items():
+        df.to_csv((tmp_path if nombre == "portafolio" else datos) / f"{nombre}.csv", index=False)
+    assert "portafolio" in cargar(datos)
+
+
 def test_listas_de_python_vacias_o_ilegibles():
     assert epm._lista("[{'concept': 'Subsidios', 'unit_value': nan}]") == [{"concept": "Subsidios", "unit_value": None}]
     assert epm._lista("") == [] and epm._lista(float("nan")) == []

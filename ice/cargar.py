@@ -92,6 +92,10 @@ def cargar(ruta: Path | str) -> dict[str, pd.DataFrame]:
 
     csv = list(ruta.rglob("*.csv"))
     encontrados = {nombre: [p for p in csv if p.name.lower() == f"{nombre}.csv"] for nombre in epm.ARCHIVOS}
+    if not encontrados["portafolio"]:   # se publicó aparte del .zip: suele quedar en la carpeta de arriba
+        encontrados["portafolio"] = [p for p in ruta.resolve().parent.glob("*.csv") if p.name.lower() == "portafolio.csv"]
+        if encontrados["portafolio"]:
+            print(f"portafolio.csv tomado de {encontrados['portafolio'][0].parent}")
     if not encontrados["consumos"]:
         raise RuntimeError(
             f"No reconozco el formato de {ruta}/: se esperaba ami.csv (sintéticos) o consumos.csv (EPM). "
