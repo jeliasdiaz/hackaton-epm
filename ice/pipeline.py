@@ -194,22 +194,21 @@ def imprimir(r: dict, salida: Path) -> None:
         h = g["hogares_nuevos"]
         print(f"Hogares nuevos: modelo {_met(h['modelo'])} · regla simple {_met(h['regla_simple'])}")
     print("Coeficientes:", ", ".join(f"{k} {v:+.2f}" for k, v in g["coeficientes"].items()))
-    prueba = next((g[n] for n in ("meses_posteriores", "hogares_nuevos") if g.get(n, {}).get("umbral_alto")), None)
-    if prueba:
-        print("¿Es creíble la probabilidad? (facturas que el modelo no vio; predicho → ocurrió):",
-              " · ".join(f"{c['desde']:.0%}–{c['hasta']:.0%}: {c['predicho']:.0%} → {c['observado']:.0%} ({c['facturas']} fact.)"
-                         for c in prueba["calibracion"]))
     print("Según la definición de mora (AUC modelo / regla):")
     for u in g["por_umbral"]:
         pruebas = " · ".join(f"{n.replace('_', ' ')} {u[n]['modelo_auc']} / {u[n]['regla_auc']}"
                              for n in ("meses_posteriores", "hogares_nuevos") if n in u) or "muy pocos casos para validar"
         print(f"  más de {u['umbral_dias']} días → {u['prevalencia']:.0%} de las facturas · {pruebas}")
-    print("Para elegir el corte de riesgo alto, con cada definición de mora (facturas que el modelo no vio):")
+    print("Para elegir la definición de mora y el corte de riesgo alto (facturas que el modelo no vio):")
     for u in g["por_umbral"]:
         if not u.get("umbral_alto") or not u.get("hogares_desde"):
             continue
         actual = " ← la de hoy" if u["umbral_dias"] == config.MORA_DIAS_UMBRAL else ""
-        print(f"  mora = más de {u['umbral_dias']} días{actual}:")
+        print(f"  mora = más de {u['umbral_dias']} días ({u['prevalencia']:.0%} de las facturas){actual}:")
+        if u.get("calibracion"):
+            print("    ¿creíble? 4 grupos con las mismas facturas (probabilidades del grupo: lo que dijo en promedio → lo que ocurrió):")
+            print("      " + " · ".join(f"{c['desde']:.0%}–{c['hasta']:.0%}: {c['predicho']:.0%} → {c['observado']:.0%}"
+                                        f" ({c['facturas']} fact.)" for c in u["calibracion"]))
         lineas = [a for a in u["umbral_alto"] if u["hogares_desde"].get(str(a["umbral"])) is not None and a["pct_marcadas"]]
         if not lineas:
             print("    ningún corte marca facturas: con esta definición, la mora es muy rara para elegir un corte")

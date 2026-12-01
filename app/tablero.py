@@ -217,8 +217,10 @@ with pestanas[0]:
                 a, b = st.columns(2, gap="large")
                 with a:
                     grafico(g.calibracion(val["calibracion"]), key="calibracion")
-                    st.caption("Si los puntos caen sobre la diagonal, cuando el modelo dice 40 % cae en mora cerca del 40 %. "
-                               "Por encima de la diagonal, el modelo se queda corto; por debajo, exagera.")
+                    st.caption("Las facturas se ordenan por la probabilidad que les dio el modelo y se parten en 4 grupos con "
+                               "la misma cantidad de facturas. Cada punto: lo que dijo el modelo en promedio contra la parte "
+                               "que de verdad cayó en mora. Sobre la diagonal, el porcentaje es creíble; por encima, el modelo "
+                               "se queda corto; por debajo, exagera.")
                 with b:
                     st.markdown("**Si se llama alta a una P(mora) desde…**")
                     ua = pd.DataFrame(val.get("umbral_alto", [])).astype(float).rename(columns={

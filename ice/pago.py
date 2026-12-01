@@ -134,15 +134,20 @@ def _intervalo_auc_pr(y: np.ndarray, p: np.ndarray, semilla: int, n: int = 300) 
     return [round(float(np.percentile(valores, q)), 3) for q in (2.5, 97.5)] if valores else None
 
 
-def _calibracion(y: np.ndarray, p: np.ndarray, cortes=(0.0, 0.2, 0.4, 0.6, 0.8, 1.0)) -> list[dict]:
-    """¿Es creíble la probabilidad? De las facturas a las que el modelo les dio entre 40 y 60 %,
-    ¿cuántas cayeron de verdad en mora? Si la probabilidad es creíble, cerca de la mitad."""
+def _calibracion(y: np.ndarray, p: np.ndarray, grupos: int = 4) -> list[dict]:
+    """¿Es creíble la probabilidad? Las facturas se ordenan por la probabilidad que les dio el modelo y se
+    parten en grupos con la misma cantidad de facturas (el 25 % más bajo, el siguiente 25 %…). En cada grupo:
+    el promedio de lo que dijo el modelo contra la parte que de verdad cayó en mora. Si la probabilidad es
+    creíble, los dos números se parecen. Con grupos del mismo tamaño, ningún punto descansa en una sola factura."""
+    p, y = np.asarray(p, float), np.asarray(y, float)
+    if len(p) == 0:
+        return []
+    orden = np.argsort(p, kind="stable")
     filas = []
-    for i, (a, b) in enumerate(zip(cortes[:-1], cortes[1:])):
-        m = (p >= a) & ((p < b) if i < len(cortes) - 2 else (p <= b))
-        if m.any():
-            filas.append({"desde": a, "hasta": b, "facturas": int(m.sum()),
-                          "predicho": round(float(p[m].mean()), 3), "observado": round(float(y[m].mean()), 3)})
+    for idx in np.array_split(orden, min(grupos, len(p))):
+        filas.append({"desde": round(float(p[idx].min()), 3), "hasta": round(float(p[idx].max()), 3),
+                      "facturas": int(len(idx)), "predicho": round(float(p[idx].mean()), 3),
+                      "observado": round(float(y[idx].mean()), 3)})
     return filas
 
 
@@ -208,9 +213,10 @@ def comparar_umbrales(facturas: pd.DataFrame, pagos: pd.DataFrame, hogares: pd.D
                                 "regla_auc": v[prueba]["regla_simple"]["auc"]}
         # Para elegir el corte de riesgo alto con esta definición: qué tanto acierta cada corte (facturas que
         # el modelo no vio) y cuántos hogares quedarían hoy desde ese corte (los que irían a prepago)
-        alto = next((v[n]["umbral_alto"] for n in ("meses_posteriores", "hogares_nuevos") if v.get(n, {}).get("umbral_alto")), None)
-        if alto:
-            fila["umbral_alto"] = alto
+        prueba = next((v[n] for n in ("meses_posteriores", "hogares_nuevos") if v.get(n, {}).get("umbral_alto")), None)
+        if prueba:
+            fila["umbral_alto"] = prueba["umbral_alto"]
+            fila["calibracion"] = prueba["calibracion"]
         modelo = entrenar(f)
         if modelo is not None:
             p = predecir(modelo, siguiente(f))

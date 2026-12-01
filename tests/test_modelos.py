@@ -115,3 +115,19 @@ def test_ice_no_depende_de_los_demas_hogares(variables, tablas):
     parcial = indice.subindices(mitad, prob.loc[mitad.index])
     cols = ["s_base", "s_punta", "s_nivel", "s_tendencia"]
     pd.testing.assert_frame_equal(todos.loc[mitad.index, cols], parcial[cols])
+
+
+def test_calibracion_en_grupos_del_mismo_tamano():
+    """Cuatro grupos con la misma cantidad de facturas, ordenados por probabilidad; en cada uno, el promedio de
+    lo que dijo el modelo y la parte que cayó en mora."""
+    rng = np.random.default_rng(0)
+    p = rng.uniform(0, 1, 100)
+    y = (rng.uniform(0, 1, 100) < p).astype(float)        # un modelo perfectamente calibrado
+    cal = pago._calibracion(y, p)
+    assert [c["facturas"] for c in cal] == [25, 25, 25, 25]
+    assert all(a["hasta"] <= b["desde"] for a, b in zip(cal, cal[1:]))   # grupos ordenados y sin traslape
+    orden = np.argsort(p)
+    primero = orden[:25]
+    assert cal[0]["predicho"] == pytest.approx(p[primero].mean(), abs=1e-3)
+    assert cal[0]["observado"] == pytest.approx(y[primero].mean(), abs=1e-3)
+    assert all(abs(c["predicho"] - c["observado"]) < 0.2 for c in cal)
