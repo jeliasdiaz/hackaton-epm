@@ -21,22 +21,21 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from ice import config
+from ice import config, portafolio
 
 # Consumo promedio por hora (kWh) de "un hogar del reto", publicado en el portal.
 CURVA_PORTAL = np.array([0.19, 0.16, 0.14, 0.13, 0.12, 0.13, 0.16, 0.17, 0.17, 0.20, 0.24, 0.24,
                          0.24, 0.25, 0.24, 0.22, 0.21, 0.21, 0.23, 0.28, 0.30, 0.30, 0.28, 0.25])
 FIN = pd.Timestamp("2026-09-30 23:00")   # mismo periodo que los datos reales: abril 2025 a septiembre 2026
 
+# Códigos y nombres del portafolio real; la señal que atiende cada uno está en config.PRODUCTO_POR_SENAL.
 PORTAFOLIO = [
-    ("P01", "Recambio de nevera eficiente financiado en la factura", "carga_base_alta"),
-    ("P02", "Kit de iluminación LED", "noche_alta"),
-    ("P03", "Calentador de agua a gas natural", "picos_alta_potencia"),
-    ("P04", "Reto punta en la app: mover consumo fuera de 6 a 10 p. m.", "punta_concentrada"),
-    ("P05", "Lavadora eficiente financiada", "motores_reactiva"),
-    ("P06", "Paneles solares en techo", "consumo_diurno"),
-    ("P07", "Energía prepago", "riesgo_mora"),
-    ("P08", "Débito automático y recordatorios de pago", "riesgo_mora"),
+    ("EFICIENCIA", "Eficiencia energética (diagnóstico energético profundo)"),
+    ("SOLAR", "Solar"),
+    ("SOLAR_COMUNITARIA", "Solar comunitaria (VPP)"),
+    ("SOLAR_BATERIAS", "Solar + Baterías"),
+    ("EPM_A_TU_PUERTA", "EPM a tu puerta"),
+    ("PREPAGO", "Energía prepago"),
 ]
 MUNICIPIOS = ["Medellín", "Medellín", "Medellín", "Bello", "Envigado", "Itagüí"]
 PERFILES = ["noche", "mediodia", "madrugador", "plano"]
@@ -267,7 +266,7 @@ def generar_tablas(n_hogares: int = 22, meses: int = 18, semilla: int = 42, suci
         "facturas": pd.DataFrame(facturas),
         "pagos": pd.DataFrame(pagos),
         "notificaciones": pd.DataFrame(notificaciones, columns=["id_hogar", "ts", "tipo"]).sort_values(["id_hogar", "ts"]),
-        "portafolio": pd.DataFrame(PORTAFOLIO, columns=["id_producto", "nombre", "senal"]).assign(descripcion="Producto sintético para pruebas"),
+        "portafolio": portafolio.catalogo(pd.DataFrame(PORTAFOLIO, columns=["id_producto", "nombre"])),
         "verdad": hogares[["id_hogar", "perfil", "base_w", "nevera_vieja", "ducha_electrica",
                            "lavadora_frecuente", "solar", "fragilidad", "sens_temp"]],
         "temperatura": temperatura.rename("temp_c").rename_axis("fecha").reset_index(),
@@ -311,12 +310,19 @@ def a_formato_epm(t: dict[str, pd.DataFrame], corte: str | pd.Timestamp | None =
     usa_app = f["id_hogar"].map(t["hogares"].set_index("id_hogar")["usa_app"]).eq(True).to_numpy()
     digital = pagada & usa_app & (rng.random(len(f)) < 0.85)
     ajuste = rng.random(len(f)) < 0.05
+    # «Energía activa» en una línea, partida en componentes de la tarifa (mismos kWh) o repetida
+    forma = rng.choice(["una", "componentes", "repetida"], size=len(f), p=[0.6, 0.25, 0.15])
     alumbrado = 9_500
 
     def conceptos(i: int, fila) -> str:
         kwh, tarifa = float(fila.kwh_facturado), float(fila.tarifa_cop_kwh)
-        lista = [{"concept": "Energía activa", "quantity": kwh, "unit_value": tarifa,
-                  "total": round(kwh * tarifa), "asic_code": "FRT00001"}]
+        if forma[i] == "componentes":
+            lista = [{"concept": "Energía activa", "quantity": kwh, "unit_value": round(p * tarifa, 4),
+                      "total": round(kwh * p * tarifa), "asic_code": "FRT00001"} for p in (0.5, 0.2, 0.3)]
+        else:
+            lista = [{"concept": "Energía activa", "quantity": kwh, "unit_value": tarifa,
+                      "total": round(kwh * tarifa), "asic_code": codigo}
+                     for codigo in (("FRT00001", "FRT00002") if forma[i] == "repetida" else ("FRT00001",))]
         if fila.subsidio_cop > 0:
             lista.append({"concept": "Subsidios", "quantity": min(kwh, config.CONSUMO_SUBSISTENCIA_KWH),
                           "unit_value": float("nan"), "total": -int(fila.subsidio_cop), "asic_code": "FRT00001"})
@@ -361,6 +367,8 @@ def a_formato_epm(t: dict[str, pd.DataFrame], corte: str | pd.Timestamp | None =
         "fecha_pago": pd.DataFrame({"id_bill": id_bill, "id_service": facturas["id_service"]}),
         "cuentas": pd.DataFrame({"id_account": ["C" + h[1:] for h in hogares], "account_category": "Natural",
                                  "id_service": hogares}),
+        "portafolio": pd.DataFrame([(c, n, "Descripción de prueba") for c, n in PORTAFOLIO],
+                                   columns=["codigo", "producto", "que_es"]),
     }
 
 

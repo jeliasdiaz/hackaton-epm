@@ -15,6 +15,15 @@ from ice.features import HORAS_MES
 HORAS_PUNTA_MES = 30.4 * len(config.HORAS_PUNTA)
 
 
+def catalogo(productos: pd.DataFrame) -> pd.DataFrame:
+    """Productos (id_producto, nombre[, descripcion]) → una fila por señal que atiende cada uno,
+    según config.PRODUCTO_POR_SENAL. Un producto sin señal queda fuera: no se recomienda."""
+    mapa = pd.DataFrame(list(config.PRODUCTO_POR_SENAL.items()), columns=["senal", "id_producto"])
+    columnas = ["id_producto", "nombre", "senal", *[c for c in ("descripcion",) if c in productos.columns]]
+    p = productos.assign(id_producto=productos["id_producto"].astype(str).str.strip())
+    return mapa.merge(p, on="id_producto", how="inner")[columnas]
+
+
 def derivar_estrato(facturas: pd.DataFrame) -> pd.Series:
     """Si las cuentas no traen estrato, se deduce del % de subsidio (o de si paga contribución)."""
     base = np.minimum(facturas["kwh_facturado"], config.CONSUMO_SUBSISTENCIA_KWH) * facturas["tarifa_cop_kwh"]
@@ -107,6 +116,15 @@ def senales(v: pd.DataFrame, u: pd.DataFrame, det: pd.DataFrame, prob: pd.Series
             [f"Consume {x:.0f} kWh/mes entre 9 a. m. y 4 p. m., cuando produce un panel solar."
              for x in v["kwh_sol_dia"] * 30.4])
 
+    # Ya tiene paneles: lo que inyecta de día podría cubrir lo que compra en la punta (con baterías).
+    # No baja los kWh del mes (corre energía de hora), sí la demanda en punta.
+    punta_mes = v["kwh_dia"] * v["pct_punta"] * 30.4
+    desplazable = np.minimum(v["exporta_kwh_mes"], punta_mes)
+    agregar("excedente_solar", det["solar"].astype(bool) & (desplazable > 10), 0.0,
+            desplazable / HORAS_PUNTA_MES, 0.0, 0.5,
+            [f"Tiene paneles: inyecta {e:.0f} kWh/mes a la red de día y compra {p:.0f} kWh/mes en la hora pico."
+             for e, p in zip(v["exporta_kwh_mes"], punta_mes)])
+
     agregar("riesgo_mora", prob >= config.UMBRAL_RIESGO_PRODUCTO, 0.0, 0.0, prob * valor_ref.reindex(idx).fillna(0) * 0.3,
             0.8, [f"Probabilidad de mora de {p:.0%} en la próxima factura." for p in prob])
 
@@ -117,9 +135,15 @@ def senales(v: pd.DataFrame, u: pd.DataFrame, det: pd.DataFrame, prob: pd.Series
 
 
 def recomendar(s: pd.DataFrame, portafolio: pd.DataFrame) -> pd.DataFrame:
-    """Top de productos por hogar (uno por señal), con su justificación en una frase."""
-    catalogo = portafolio.drop_duplicates("senal", keep="first")[["senal", "id_producto", "nombre"]]
-    r = s.merge(catalogo, on="senal", how="inner").sort_values(["id_hogar", "puntaje"], ascending=[True, False])
+    """Top de productos por hogar, con su justificación. Si varias señales llevan al mismo producto
+    (p. ej. carga base e iluminación → diagnóstico de eficiencia), van en una sola recomendación."""
+    cat = portafolio.drop_duplicates("senal", keep="first")[["senal", "id_producto", "nombre"]]
+    r = (s.merge(cat, on="senal", how="inner").sort_values("puntaje", ascending=False)
+         .groupby(["id_hogar", "id_producto", "nombre"], as_index=False)
+         .agg(senal=("senal", " + ".join), senal_texto=("senal_texto", " ".join), kwh_mes=("kwh_mes", "sum"),
+              kw_punta=("kw_punta", "sum"), cop_cliente_mes=("cop_cliente_mes", "sum"),
+              valor_epm_mes=("valor_epm_mes", "sum"), puntaje=("puntaje", "sum"))
+         .sort_values(["id_hogar", "puntaje"], ascending=[True, False]))
     r["prioridad"] = r.groupby("id_hogar").cumcount() + 1
     r = r[r["prioridad"] <= config.MAX_PRODUCTOS].reset_index(drop=True)
 

@@ -67,6 +67,7 @@ def correr_tablas(tablas: dict[str, pd.DataFrame], salida: Path | str, semilla: 
     met_pago = pago.validar(facturas, semilla)
     modelo = pago.entrenar(facturas)
     met_pago["coeficientes"] = pago.coeficientes(modelo)
+    met_pago["por_umbral"] = pago.comparar_umbrales(tablas["facturas"], tablas["pagos"], hogares, semilla)
     sig = pago.siguiente(facturas)
     prob_mora = pago.predecir(modelo, sig)
 
@@ -82,8 +83,8 @@ def correr_tablas(tablas: dict[str, pd.DataFrame], salida: Path | str, semilla: 
     senales = portafolio.senales(variables, usos_hogar, detectores, prob_mora, estrato, precio, sig["valor_ref_cop"])
     catalogo = tablas.get("portafolio")
     if catalogo is None:
-        print("Aviso: no hay tabla de portafolio; se usa el catálogo genérico de prueba.")
-        catalogo = pd.DataFrame(sintetico.PORTAFOLIO, columns=["id_producto", "nombre", "senal"])
+        print("Aviso: no hay portafolio.csv; se usan los códigos del portafolio guardados en el código.")
+        catalogo = portafolio.catalogo(pd.DataFrame(sintetico.PORTAFOLIO, columns=["id_producto", "nombre"]))
     recomendaciones = portafolio.recomendar(senales, catalogo)
 
     # 5. El Niño
@@ -117,6 +118,7 @@ def correr_tablas(tablas: dict[str, pd.DataFrame], salida: Path | str, semilla: 
                 "min": float(tabla_ice["ice"].min()), "max": float(tabla_ice["ice"].max()),
                 "kendall_tau_minimo_sensibilidad": round(tau_min, 3)},
         "portafolio": recomendaciones["nombre"].value_counts().to_dict(),
+        "estrato": {str(k): int(v) for k, v in estrato.value_counts(dropna=False).sort_index().items()},
         "nino": {"base": base_escala, "escenarios": escenarios.to_dict("records"),
                  "riesgo_tarifario": riesgo.to_dict("records")},
         "segundos": round(time.perf_counter() - t0, 1),
@@ -139,7 +141,9 @@ def imprimir(r: dict, salida: Path) -> None:
     p = r["perfiles"]
     print("\n== Perfiles (semanas de cada hogar) ==")
     print(f"{p['muestras']:,} semanas → {p['k']} tipos: {', '.join(r['tipos'])} "
-          f"(silueta {p['silueta']}, estabilidad {p['estabilidad_ari']})")
+          f"(silueta {p['silueta']}, estabilidad {p['estabilidad_ari']}; silueta por k: {p['silueta_por_k']})")
+    if p["estabilidad_ari"] < 0.8:
+        print("  Ojo: estabilidad baja. Con otra muestra los tipos cambian; no conviene apoyar el pitch en ellos.")
     print("Segmentos:", ", ".join(f"{k}: {v}" for k, v in r["segmentos"].items()))
     print("\n== Usos estimados ==")
     print("Participación promedio:", ", ".join(f"{k[4:]} {v:.0%}" for k, v in r["usos_participacion_promedio"].items()))
@@ -160,13 +164,20 @@ def imprimir(r: dict, salida: Path) -> None:
     if "hogares_nuevos" in g:
         h = g["hogares_nuevos"]
         print(f"Hogares nuevos: modelo {_met(h['modelo'])} · regla mes anterior {_met(h['regla_mes_anterior'])}")
+    print("Coeficientes:", ", ".join(f"{k} {v:+.2f}" for k, v in g["coeficientes"].items()))
+    print("Según la definición de mora (AUC modelo / regla):")
+    for u in g["por_umbral"]:
+        pruebas = " · ".join(f"{n.replace('_', ' ')} {u[n]['modelo_auc']} / {u[n]['regla_auc']}"
+                             for n in ("meses_posteriores", "hogares_nuevos") if n in u) or "muy pocos casos para validar"
+        print(f"  más de {u['umbral_dias']} días → {u['prevalencia']:.0%} de las facturas · {pruebas}")
     i = r["ice"]
     print("\n== ICE ==")
     print("Pesos:", ", ".join(f"{indice.NOMBRES[k]} {v:.0%}" for k, v in i["pesos"].items()))
     print(f"ICE: min {i['min']} · mediana {i['mediana']} · max {i['max']} · "
           f"tau mínimo con pesos ±{config.SENSIBILIDAD_PESOS:.0%}: {i['kendall_tau_minimo_sensibilidad']}")
     print("\n== Portafolio ==")
-    print(", ".join(f"{k}: {v}" for k, v in r["portafolio"].items()))
+    print("Estrato (deducido del subsidio o la contribución):", ", ".join(f"{k}: {v}" for k, v in r["estrato"].items()))
+    print("Recomendaciones:", ", ".join(f"{k}: {v}" for k, v in r["portafolio"].items()))
     n = r["nino"]
     print(f"\n== El Niño ({n['base']}; episodio de {config.MESES_EPISODIO} meses) ==")
     for e in n["escenarios"]:

@@ -53,6 +53,25 @@ def test_pago_sin_fuga_de_informacion(tablas):
     pd.testing.assert_frame_equal(f1.loc[pasado, pago.VARIABLES], f2.loc[pasado, pago.VARIABLES])
 
 
+def test_pago_sin_fuga_de_pagos_tardios(tablas):
+    """Las facturas emitidas mientras una anterior seguía sin pagar no pueden saber cuándo se pagó:
+    con 100 o con 400 días de mora en esa factura, sus variables son las mismas."""
+    pagos = tablas["pagos"].sort_values(["id_hogar", "periodo"])
+    quedan = pagos.groupby("id_hogar").cumcount(ascending=False)       # facturas que vienen después
+    j = pagos.index[(pagos["dias_mora"] > 0) & (quedan >= 3)][0]
+    hogar, periodo = pagos.loc[j, ["id_hogar", "periodo"]]
+    vence = tablas["facturas"].set_index(["id_hogar", "periodo"]).loc[(hogar, periodo), "fecha_vencimiento"]
+    variantes = []
+    for dias in (100, 400):
+        p = tablas["pagos"].copy()
+        p.loc[j, "dias_mora"] = dias
+        variantes.append(pago.tabla_facturas(tablas["facturas"], p, tablas["hogares"]))
+    a, b = variantes
+    antes = (a["id_hogar"] == hogar) & (a["fecha_emision"] < vence + pd.Timedelta(days=100))
+    assert (antes & (a["periodo"] > periodo)).sum() >= 2       # sí hay facturas emitidas mientras tanto
+    pd.testing.assert_frame_equal(a.loc[antes, pago.VARIABLES], b.loc[antes, pago.VARIABLES])
+
+
 def test_pago_valida_contra_la_regla_simple(tablas):
     f = pago.tabla_facturas(tablas["facturas"], tablas["pagos"], tablas["hogares"])
     met = pago.validar(f)

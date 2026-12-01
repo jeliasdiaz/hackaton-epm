@@ -32,12 +32,13 @@ UMBRAL_DUCHA_DIAS = 0.30         # fracción de días con pico en la mañana par
 UMBRAL_MOTOR_HORAS_SEMANA = 2.5  # horas de motor por semana para marcar lavado frecuente
 
 # --- Pago ------------------------------------------------------------------------------
-MORA_DIAS_UMBRAL = 0             # mora = días de mora > umbral ⚠️ confirmar
+MORA_DIAS_UMBRAL = 0             # mora = días de mora > umbral ⚠️ con 0, el 52 % de las facturas reales es "mora"
+UMBRALES_MORA_A_COMPARAR = (0, 15, 30, 60)   # el pipeline muestra prevalencia y desempeño con cada uno
 MESES_ENTRENAMIENTO = 12         # validación temporal: entrena con los primeros 12 periodos
 # Formato de EPM (diccionario de datos de la hackatón)
-FECHA_CORTE = "2026-09-14"       # extracción de facturación y mora: lo que vence después aún no tiene desenlace
-DESFASE_PERIODO_MESES = 1        # ⚠️ la factura emitida en un mes cobra el consumo del anterior; lo confirma
-                                 #    la conciliación medidor vs factura del reporte de calidad
+FECHA_CORTE = "2026-09-14"       # extracción de facturación y mora (dias_mora.csv cuadra 32 de 32 con ella)
+DIAS_PERIODO_ANTES_DE_EMISION = 18   # ⚠️ el consumo que cobra una factura se centra ~18 días antes de
+                                     #    emitirla; lo confirma la conciliación medidor vs factura
 
 # --- Tarifa ----------------------------------------------------------------------------
 CONSUMO_SUBSISTENCIA_KWH = 130   # ⚠️ municipios a 1.000 msnm o más
@@ -61,6 +62,17 @@ SENSIBILIDAD_PESOS = 0.20        # se mueven los pesos ±20 % para ver si cambia
 VALOR_KW_PUNTA_COP_MES = 20_000  # ⚠️ valor para EPM de 1 kW menos en punta, por mes
 UMBRAL_RIESGO_PRODUCTO = 0.30    # P(mora) desde la que se ofrecen productos de pago
 MAX_PRODUCTOS = 3
+# Matriz señal → producto, con los códigos del portafolio real. ⚠️ Propuesta: la valida José.
+PRODUCTO_POR_SENAL = {
+    "carga_base_alta": "EFICIENCIA",         # el diagnóstico encuentra la nevera vieja o lo que queda prendido
+    "noche_alta": "EFICIENCIA",              # iluminación y TV
+    "picos_alta_potencia": "EPM_A_TU_PUERTA",  # pasar ducha o calentador eléctrico a gas (gasodomésticos)
+    "motores_reactiva": "EPM_A_TU_PUERTA",   # mantenimiento de lavadora y otros motores
+    "punta_concentrada": "SOLAR_COMUNITARIA",  # respuesta de la demanda: correr consumo fuera de la punta
+    "consumo_diurno": "SOLAR",               # consume cuando el sol produce
+    "excedente_solar": "SOLAR_BATERIAS",     # ya tiene paneles: guardar el sol del día para la noche
+    "riesgo_mora": "PREPAGO",                # controlar el gasto
+}
 
 # --- El Niño ---------------------------------------------------------------------------
 ADOPCION = (0.05, 0.15, 0.30)    # escenarios: fracción de hogares que adopta el plan

@@ -10,6 +10,8 @@ Cada hogar queda descrito por su mezcla de tipos de semana; de ahí sale su segm
 """
 from __future__ import annotations
 
+from collections import Counter
+
 import numpy as np
 import pandas as pd
 from sklearn.cluster import KMeans
@@ -82,9 +84,16 @@ def agrupar(curvas: pd.DataFrame, semilla: int = 42) -> tuple[pd.Series, pd.Data
     return etiquetas, centroides, metricas
 
 
+FRANJAS = {"madrugada": range(0, 5), "mañana": range(5, 9), "mediodía": range(9, 15),
+           "tarde": range(15, 18), "noche": range(18, 22), "noche tarde": range(22, 24)}
+
+
 def nombrar_tipos(centroides: pd.DataFrame) -> dict[int, str]:
-    """Nombre legible para cada tipo según dónde concentra el consumo frente a un día plano."""
-    base, fuerza = {}, {}
+    """Nombre legible para cada tipo según dónde concentra el consumo frente a un día plano.
+
+    Si varios tipos quedan con el mismo nombre (en los datos reales todos tienen pico de noche),
+    cada uno se distingue por la franja en que consume más que el promedio de su grupo."""
+    base = {}
     for i, c in centroides.iterrows():
         exceso = {
             "Noche marcada": c[list(config.HORAS_PUNTA)].sum() / (len(config.HORAS_PUNTA) / 24),
@@ -92,15 +101,22 @@ def nombrar_tipos(centroides: pd.DataFrame) -> dict[int, str]:
             "Madrugador": c[list(config.HORAS_MANANA)].sum() / (len(config.HORAS_MANANA) / 24),
         }
         nombre, valor = max(exceso.items(), key=lambda kv: kv[1])
-        base[i], fuerza[i] = (nombre, valor) if valor > 1.25 else ("Plano", c.max() / max(c.min(), 1e-9))
-    # nombres únicos: si dos tipos quedan igual, se distinguen por qué tan marcado es el patrón
+        base[i] = nombre if valor > 1.25 else "Plano"
     nombres = dict(base)
     for nombre in set(base.values()):
-        grupo = sorted((i for i in base if base[i] == nombre), key=lambda i: -fuerza[i])
-        if len(grupo) > 1:
-            etiquetas = ["fuerte", "suave"] if len(grupo) == 2 else [str(n + 1) for n in range(len(grupo))]
-            for i, etiqueta in zip(grupo, etiquetas):
-                nombres[i] = f"{nombre} ({etiqueta})"
+        grupo = [i for i in base if base[i] == nombre]
+        if len(grupo) < 2:
+            continue
+        promedio = centroides.loc[grupo].mean()
+        for i in grupo:
+            dif = {f: float((centroides.loc[i, list(h)] - promedio[list(h)]).sum()) for f, h in FRANJAS.items()}
+            nombres[i] = f"{nombre} · más {max(dif, key=dif.get)}"
+    repetidos = Counter(nombres.values())
+    vistos: Counter = Counter()
+    for i in sorted(nombres):   # si aún se repiten, se numeran
+        if repetidos[nombres[i]] > 1:
+            vistos[nombres[i]] += 1
+            nombres[i] = f"{nombres[i]} ({vistos[nombres[i]]})"
     return nombres
 
 

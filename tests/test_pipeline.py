@@ -4,7 +4,9 @@ import subprocess
 import sys
 from pathlib import Path
 
-from ice import nino, pipeline
+import pandas as pd
+
+from ice import config, nino, pipeline
 
 RAIZ = Path(__file__).resolve().parents[1]
 HOOK = RAIZ / ".claude" / "hooks" / "bloquear-datos-reales.py"
@@ -22,6 +24,9 @@ def test_punta_a_punta(tablas, tmp_path):
     assert esc[0]["mw_evitados_punta"] <= esc[-1]["mw_evitados_punta"]   # más adopción, más MW
     en_riesgo = [x["hogares_en_riesgo"] for x in resumen["nino"]["riesgo_tarifario"]]
     assert en_riesgo == sorted(en_riesgo)                                # más alza, nunca menos riesgo
+    recs = pd.read_csv(tmp_path / "recomendaciones.csv")
+    assert not recs.duplicated(["id_hogar", "id_producto"]).any()       # un producto, una vez por hogar
+    assert set(recs["id_producto"]) <= set(config.PRODUCTO_POR_SENAL.values())
     assert r["ice"]["min"] >= 0 and r["ice"]["max"] <= 100
 
 

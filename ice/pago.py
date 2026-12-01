@@ -23,12 +23,7 @@ VARIABLES = ["mora_ant1", "mora_ant2", "tasa_mora_hist", "n_previas", "dias_mora
              "valor_rel", "kwh_rel", "pct_subsidio", "es_prima", "usa_app"]
 
 
-def _promedio_previo(f: pd.DataFrame, columna: str, rezago: int) -> pd.Series:
-    """Promedio de los valores anteriores (con rezago) dentro de cada hogar."""
-    previo = f.groupby("id_hogar")[columna].shift(rezago)
-    suma = previo.fillna(0).groupby(f["id_hogar"]).cumsum()
-    n = previo.notna().astype(int).groupby(f["id_hogar"]).cumsum()
-    return suma / n.replace(0, np.nan)
+HISTORIA = ["mora_ant1", "mora_ant2", "tasa_mora_hist", "dias_mora_prom_hist", "app_previa"]
 
 
 def _media_movil_previa(f: pd.DataFrame, columna: str, ventana: int = 3) -> pd.Series:
@@ -36,20 +31,44 @@ def _media_movil_previa(f: pd.DataFrame, columna: str, ventana: int = 3) -> pd.S
     return previo.groupby(f["id_hogar"]).transform(lambda s: s.rolling(ventana, min_periods=1).mean())
 
 
-def tabla_facturas(facturas: pd.DataFrame, pagos: pd.DataFrame, hogares: pd.DataFrame | None = None) -> pd.DataFrame:
-    """Una fila por factura con la variable objetivo (mora) y variables conocidas al emitirla."""
-    f = facturas.merge(pagos[["id_hogar", "periodo", "dias_mora"]], on=["id_hogar", "periodo"], how="left")
-    f = f.sort_values(["id_hogar", "periodo"]).reset_index(drop=True)
-    f["mora"] = np.where(f["dias_mora"].isna(), np.nan, (f["dias_mora"] > config.MORA_DIAS_UMBRAL).astype(float))
+def _historia_conocida(f: pd.DataFrame, umbral: float) -> pd.DataFrame:
+    """Para cada factura, lo que se sabía de las anteriores el día en que se emitió.
 
-    g = f.groupby("id_hogar")
-    # La factura anterior ya venció cuando se emite esta: se sabe si se pagó a tiempo.
-    f["mora_ant1"] = g["mora"].shift(1)
-    f["mora_ant2"] = g["mora"].shift(2)
-    f["n_previas"] = g.cumcount()
-    f["tasa_mora_hist"] = _promedio_previo(f, "mora", 1)
-    # Los días de mora de la anterior pueden no estar cerrados aún: se usa desde la antepenúltima.
-    f["dias_mora_prom_hist"] = _promedio_previo(f, "dias_mora", 2)
+    Los días de mora de una factura anterior cuentan solo hasta esa emisión: si se pagó después, o
+    sigue sin pagar al corte, contar los días completos sería usar el futuro (fuga de información).
+    Lo mismo con el pago por la plataforma: cuenta solo si ya había ocurrido."""
+    emision = (f["fecha_emision"] if "fecha_emision" in f.columns
+               else f["fecha_vencimiento"] - pd.Timedelta(days=15)).to_numpy("datetime64[ns]")
+    vence = f["fecha_vencimiento"].to_numpy("datetime64[ns]")
+    dias = f["dias_mora"].to_numpy(float)
+    con_app = {"pago_digital", "fecha_pago"} <= set(f.columns)
+    digital = f["pago_digital"].eq(True).to_numpy() if con_app else None
+    pagado = f["fecha_pago"].to_numpy("datetime64[ns]") if con_app else None
+    salida = np.zeros((len(f), len(HISTORIA)))
+    for idx in f.groupby("id_hogar", sort=False).indices.values():
+        for k in range(1, len(idx)):
+            i, previas = idx[k], idx[:k]
+            transcurrido = (emision[i] - vence[previas]) / np.timedelta64(1, "D")
+            conocido = np.minimum(np.where(np.isnan(dias[previas]), np.inf, dias[previas]),
+                                  np.clip(transcurrido, 0, None))
+            tarde = conocido > umbral
+            app = float((digital[previas] & (pagado[previas] < emision[i])).any()) if con_app else 0.0
+            salida[i] = [tarde[-1], tarde[-2] if k >= 2 else 0.0, tarde.mean(), conocido.mean(), app]
+    return pd.DataFrame(salida, index=f.index, columns=HISTORIA)
+
+
+def tabla_facturas(facturas: pd.DataFrame, pagos: pd.DataFrame, hogares: pd.DataFrame | None = None,
+                   umbral: float | None = None) -> pd.DataFrame:
+    """Una fila por factura con la variable objetivo (mora = días de mora > umbral) y las variables
+    que se conocían al emitirla."""
+    umbral = config.MORA_DIAS_UMBRAL if umbral is None else umbral
+    columnas = ["id_hogar", "periodo", "dias_mora", *(["fecha_pago"] if "fecha_pago" in pagos.columns else [])]
+    f = facturas.merge(pagos[columnas], on=["id_hogar", "periodo"], how="left")
+    f = f.sort_values(["id_hogar", "periodo"]).reset_index(drop=True)
+    f["mora"] = np.where(f["dias_mora"].isna(), np.nan, (f["dias_mora"] > umbral).astype(float))
+    historia = _historia_conocida(f, umbral)
+    f[HISTORIA[:4]] = historia[HISTORIA[:4]]
+    f["n_previas"] = f.groupby("id_hogar").cumcount()
     f["valor_rel"] = f["valor_cop"] / _media_movil_previa(f, "valor_cop")
     f["kwh_rel"] = f["kwh_facturado"] / _media_movil_previa(f, "kwh_facturado")
     if {"subsidio_cop", "tarifa_cop_kwh"} <= set(f.columns):
@@ -59,10 +78,9 @@ def tabla_facturas(facturas: pd.DataFrame, pagos: pd.DataFrame, hogares: pd.Data
         f["pct_subsidio"] = 0.0
     f["es_prima"] = f["fecha_vencimiento"].dt.month.isin([6, 12]).astype(float)
     if "pago_digital" in f.columns:
-        # ¿Ya había pagado alguna factura ANTERIOR por la plataforma? La actual no cuenta:
-        # pagarla por la app implica haberla pagado, y eso sería fuga de información.
-        previo = g["pago_digital"].shift(1).astype(float).fillna(0)
-        f["usa_app"] = previo.groupby(f["id_hogar"]).cummax()
+        # ¿Ya había pagado alguna factura anterior por la plataforma? La actual no cuenta:
+        # pagarla por la app implica haberla pagado (fuga).
+        f["usa_app"] = historia["app_previa"]
     elif hogares is not None and "usa_app" in hogares.columns:
         f["usa_app"] = f["id_hogar"].map(hogares.set_index("id_hogar")["usa_app"]).astype(float)
     else:
@@ -123,6 +141,22 @@ def validar(f: pd.DataFrame, semilla: int = 42) -> dict:
         ok = ~np.isnan(fuera)
         res["hogares_nuevos"] = {"modelo": _metricas(y[ok], fuera[ok]), "regla_mes_anterior": _metricas(y[ok], regla[ok])}
     return res
+
+
+def comparar_umbrales(facturas: pd.DataFrame, pagos: pd.DataFrame, hogares: pd.DataFrame | None = None,
+                      semilla: int = 42, umbrales=None) -> list[dict]:
+    """Con cada definición de mora (días de atraso > umbral): qué parte de las facturas cae y si el
+    modelo le gana a la regla "repite lo del mes anterior". Sirve para elegir la definición."""
+    filas = []
+    for u in umbrales or config.UMBRALES_MORA_A_COMPARAR:
+        v = validar(tabla_facturas(facturas, pagos, hogares, umbral=u), semilla)
+        fila = {"umbral_dias": u, "prevalencia": v["prevalencia_mora"]}
+        for prueba in ("meses_posteriores", "hogares_nuevos"):
+            if prueba in v:
+                fila[prueba] = {"modelo_auc": v[prueba]["modelo"]["auc"],
+                                "regla_auc": v[prueba]["regla_mes_anterior"]["auc"]}
+        filas.append(fila)
+    return filas
 
 
 def entrenar(f: pd.DataFrame) -> Pipeline | None:

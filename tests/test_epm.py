@@ -37,8 +37,10 @@ def test_kwh_y_estrato_salen_de_los_conceptos(ida_y_vuelta):
     orig = t["facturas"].set_index(["id_hogar", "periodo"])
     nuevo = c["facturas"].set_index(["id_hogar", "periodo"])
     assert nuevo.index.isin(orig.index).all()               # periodo = mes de emisión − 1
-    kwh = orig.loc[nuevo.index, "kwh_facturado"].to_numpy()
-    assert np.allclose(nuevo["kwh_facturado"].to_numpy(), kwh)   # los "Ajuste …" no suman
+    # «Energía activa» en una línea, en componentes o repetida: los kWh y la tarifa vuelven iguales,
+    # y los "Ajuste …" no suman
+    assert np.allclose(nuevo["kwh_facturado"], orig.loc[nuevo.index, "kwh_facturado"])
+    assert np.allclose(nuevo["tarifa_cop_kwh"], orig.loc[nuevo.index, "tarifa_cop_kwh"], rtol=1e-3)
     estrato = portafolio.derivar_estrato(c["facturas"])
     solar = t["verdad"].set_index("id_hogar")["solar"]
     sin_solar = estrato.index[~solar.loc[estrato.index].to_numpy()]
@@ -75,6 +77,28 @@ def test_canceladas_sin_pago_se_descartan(ida_y_vuelta):
     assert anuladas.sum() == 2 and (f["state"] == "Cancelada").sum() > 2   # también hay canceladas pagadas
     assert len(c["facturas"]) == len(f) - anuladas.sum()
     assert not c["facturas"].duplicated(["id_hogar", "periodo"]).any()
+
+
+def test_cancelada_que_esta_en_dias_mora_es_mora(ida_y_vuelta):
+    _, crudas, _ = ida_y_vuelta
+    crudas = {k: v.copy() for k, v in crudas.items()}
+    f, dm, puente = crudas["facturas"], crudas["dias_mora"], crudas["fecha_pago"]
+    hogar = puente.set_index("id_bill").loc[dm["id_bill"].iloc[0], "id_service"]
+    fila = f.index[(f["id_service"] == hogar) & (f["date_expiration"] == dm["due_date"].iloc[0])
+                   & f["date_payment"].isna()][0]
+    f.loc[fila, "state"] = "Cancelada"       # EPM la tiene en mora: no es una anulada
+    c = normalizar(epm.a_canonico(crudas, corte=CORTE, verbose=False))
+    p = c["pagos"].merge(c["facturas"][["id_hogar", "periodo", "fecha_vencimiento"]], on=["id_hogar", "periodo"])
+    vence = pd.Timestamp(dm["due_date"].iloc[0])
+    sigue = p[(p["id_hogar"] == hogar) & (p["fecha_vencimiento"] == vence)]
+    assert len(sigue) == 1 and sigue["dias_mora"].iloc[0] == (CORTE - vence).days
+
+
+def test_portafolio_con_la_matriz_de_senales(ida_y_vuelta):
+    _, _, c = ida_y_vuelta
+    cat = c["portafolio"]
+    assert set(cat["senal"]) == set(config.PRODUCTO_POR_SENAL)
+    assert dict(zip(cat["senal"], cat["id_producto"])) == config.PRODUCTO_POR_SENAL
 
 
 def test_uso_de_la_app_sin_fuga(ida_y_vuelta):
