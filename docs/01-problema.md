@@ -2,11 +2,11 @@
 
 Hackatón Innóvate Grupo EPM 2026 · Reto "Inteligencia energética del hogar".
 
-Es un documento vivo: el martes 1 de diciembre, cuando lleguen los datos, se actualiza. Lo marcado con ⚠️ es un supuesto pendiente de verificar.
+Es un documento vivo. Se actualizó el martes 1 de diciembre con el diccionario de datos y las primeras corridas con los datos reales. No trae cifras de los datos: esas solo salen en la corrida local del pipeline. Lo marcado con ⚠️ sigue pendiente.
 
 ## 0. En cinco líneas
 
-1. EPM entrega 18 meses de datos reales de 22 hogares: consumo hora a hora del medidor inteligente, facturas, pagos, cuentas y notificaciones de la app.
+1. EPM entrega 18 meses (abril de 2025 a septiembre de 2026) de datos reales de 22 hogares: consumo hora a hora del medidor inteligente, facturas con el detalle de sus conceptos y pagos, la foto de facturas en mora a la fecha de corte y las cuentas. No trae notificaciones de la app ni estrato.
 2. Con eso hay que construir un **Índice de Comportamiento Energético (ICE)** de 0 a 100 por hogar, con subíndices que se entiendan y pesos justificados.
 3. Para construirlo se lee **cómo y cuándo** consume cada hogar y **en qué** (señales de uso), y se estima su **probabilidad de mora**.
 4. Con el ICE se recomiendan **hasta 3 productos** del portafolio de EPM por hogar, cada uno con la señal que lo origina y su ahorro en kWh y pesos.
@@ -28,7 +28,7 @@ Es un documento vivo: el martes 1 de diciembre, cuando lleguen los datos, se act
 | # | Lo que pide el reto | Qué entregamos | Método | Cómo sabemos que está bien | Suma en |
 |---|---|---|---|---|---|
 | 1 | **Perfiles de consumo:** patrones, consumo permanente y señales de los principales usos, con un modelo no supervisado | Segmento con nombre por hogar, carga base en W y usos estimados en kWh/mes por categoría | Agrupación de *semanas* de cada hogar (la rutina; no se agrupan hogares), carga base por percentil nocturno y reglas de señales para los eventos | Agrupación estable; usos + residuo = consumo total; detectores probados en datos sintéticos donde se sabe la verdad | Rigor, Creatividad, Correlaciones |
-| 2 | **Salud de pago:** probabilidad de mora, con un modelo supervisado | P(mora) de la próxima factura, por hogar | Regresión logística regularizada sobre facturas (hogar-mes) | Validación temporal y por hogar; le gana a "repite lo del mes anterior"; probabilidades calibradas | Rigor |
+| 2 | **Salud de pago:** probabilidad de mora, con un modelo supervisado | P(mora) de la próxima factura, por hogar | Regresión logística regularizada sobre facturas (hogar-mes) | Validación temporal y por hogar; se compara con una regla simple (repetir el último resultado que se conocía al emitir la factura); probabilidades calibradas | Rigor |
 | 3 | **ICE:** 0 a 100 por hogar, con subíndices interpretables y pesos justificados | Tabla con ICE, subíndices y segmento por hogar | Subíndices con umbrales fijos y pesos según el impacto de cada palanca | El orden de los hogares casi no cambia si los pesos se mueven ±20 % | Rigor, Escalabilidad |
 | 4 | **Portafolio sugerido:** hasta 3 productos priorizados por hogar, justificados con datos | Ficha por cliente con oportunidades y top 3 en kWh y pesos | Matriz señal → producto, con un puntaje | Cada recomendación cita su señal y su cifra | Creatividad, Impacto, Escalabilidad |
 | 5 | **Estrategia ante El Niño:** plan por hogar con cifras y aporte de todos los clientes a EPM | MW evitados en punta, GWh ahorrados y clientes en riesgo | Fórmulas de la sección 8, con escenarios de adopción | Supuestos explícitos; rangos, no una sola cifra | Impacto |
@@ -45,36 +45,39 @@ El link del video se entrega **antes del jueves 3 de diciembre a las 10:00 a. m.
 
 ## 4. Los datos
 
-### Lo que ya sabemos (términos y condiciones §9 y portal)
+### Qué llegó (diccionario de datos y `datos-reto.zip`)
 
-| Fuente | Resolución | Campos anunciados |
+| Archivo | Una fila es | Qué trae |
 |---|---|---|
-| Consumos AMI (medidor inteligente) | horaria | energía activa, reactiva, corriente y voltaje por hogar |
-| Facturas y pagos | mensual | valor, conceptos, tarifa, subsidios, estado, fechas de pago y días de mora |
-| Cuentas de clientes | — | ⚠️ por ver (¿estrato? ¿municipio? ¿prepago?) |
-| Notificaciones de la app | por evento | ⚠️ por ver (¿tipo? ¿fecha?) |
-| Portafolio de productos de EPM | — | ⚠️ por ver |
+| `consumos.csv` | una hora de un hogar | energía activa consumida e inyectada (kWh); reactiva inductiva, capacitiva y en exceso (kVArh); corriente y voltaje por fase |
+| `facturas.csv` | una factura | emisión, vencimiento, fecha de pago, estado (Pagada, Pendiente, Cancelada), valor, lista de conceptos (energía, subsidio, contribución, alumbrado, intereses de mora, reactiva, excedentes solares, ajustes) y pagos por la plataforma digital |
+| `dias_mora.csv` | una factura vencida y sin pagar al corte (14 de septiembre de 2026) | días de mora a esa fecha. Es una foto, no la historia |
+| `fecha_pago.csv` | una factura | puente factura → hogar (a pesar del nombre, no trae fechas) |
+| `cuentas.csv` | un hogar | cuenta y tipo de titular (persona natural) |
+| `portafolio.csv` (aparte) | un producto | 6 productos: eficiencia energética, solar, solar comunitaria, solar con baterías, EPM a tu puerta y energía prepago |
 
-- **Tamaño:** 22 hogares, ~249 mil lecturas horarias y 18 meses, en un .zip con 5 CSV y el portafolio.
-- **Cuándo:** se habilita el martes 1 de diciembre a las 8:00 a. m.
+- **No trae:** notificaciones de la app, estrato, municipio ni prepago.
 - **Regla de uso:** son datos reales anonimizados, solo para la hackatón. No se publican en el repo (portal) ni se ingresan en servicios externos sin aprobación expresa (términos §13). Cómo trabajamos con eso: ver [`CLAUDE.md`](../CLAUDE.md).
+- **Cómo se leen:** `ice/epm.py` traduce estos archivos al esquema del pipeline. Sus decisiones están escritas en el mismo archivo.
 
-### Lista de verificación del martes ⚠️
+### Lista de verificación (resuelta el martes)
 
-Es lo primero que se hace con los datos, con `ice.calidad`, que solo imprime metadatos.
+- [x] **Formato y llaves:** formato largo. Todo se une por hogar (`id_service`); `dias_mora.csv` llega a su hogar por `fecha_pago.csv`.
+- [x] **Unidades:** kWh, kVArh, voltios y amperios.
+- [x] **Energía activa:** es el consumo de cada hora, no una lectura acumulada.
+- [x] **Horas:** vienen en hora local. El valle del consumo cae en la madrugada, como en la curva del portal.
+- [x] **Cobertura:** hay hogares con historia más corta que el periodo; el reporte de calidad lo mide hogar por hogar.
+- [x] **Corriente:** viene por fase y el servicio usa dos fases. Se suma como indicador de carga.
+- [x] **Paneles solares:** hay energía inyectada en la muestra.
+- [x] **Medidor contra factura:** cuadran. Cada factura cobra el consumo de unos 18 días antes de emitirse, y el mes se asigna en orden dentro de cada hogar.
+- [x] **Cuentas:** no traen estrato ni municipio. El estrato se deduce del subsidio y la contribución de las facturas, y en la muestra no varía.
+- [x] **Prepago:** no viene.
+- [x] **Mora:** es frecuente, y un grupo de hogares acumula atrasos largos. Por eso la definición importa (sección 7).
+- [x] **Portafolio:** 6 productos, sin costos ni ahorros de referencia.
 
-- [ ] Formato de cada CSV (largo o ancho) y llaves entre tablas.
-- [ ] Unidades: ¿kWh o Wh?, ¿kvarh?, ¿V y A?
-- [ ] ¿La energía activa es el consumo de cada hora o una lectura acumulada a la que hay que restarle la anterior?
-- [ ] Convención horaria: ¿"20:00" es 20:00–21:00 (inicio) o 19:00–20:00 (fin)? ¿Zona horaria America/Bogota (UTC−5)?
-- [ ] Cobertura: 249 mil / 22 ≈ 11.300 h por hogar, frente a ≈ 13.150 h en 18 meses. Eso da ≈ 86 %: ¿hay huecos o historias más cortas?
-- [ ] ¿La corriente es el promedio o el máximo de la hora? Si es el máximo, sirve para ver picos cortos como la ducha.
-- [ ] ¿Hay energía exportada o activa negativa (paneles solares)?
-- [ ] ¿El periodo de la factura es el mes calendario? ¿Los kWh facturados cuadran con la suma horaria del medidor?
-- [ ] ¿Qué trae "cuentas": estrato, municipio, tipo de cliente, prepago, uso de la app?
-- [ ] ¿Hay hogares prepago? Esos no pueden caer en mora.
-- [ ] ¿Cuánta mora hay y en cuántos hogares se concentra?
-- [ ] ¿Qué productos trae el portafolio y con qué información (costo, ahorro)?
+Dos sorpresas que el adaptador ya resuelve:
+- Cada factura trae su lista de conceptos repetida: las entradas idénticas cuentan una vez.
+- Hay facturas "Pendiente" con fecha de pago (abonos parciales): siguen abiertas, y EPM las tiene en mora.
 
 ## 5. Lo que ya dice la curva promedio del portal
 
@@ -102,9 +105,9 @@ Dos advertencias:
 |---|---|---|
 | H1 | La oportunidad grande es permanente (nevera, aparatos en espera), no solo de hábitos | Carga base por hogar y su peso en el consumo; hogares con base muy por encima de la mediana |
 | H2 | Los MW están entre 6 y 10 p. m. | Peso de esas horas por hogar y por segmento |
-| H3 | En estratos 1 a 3, cada kWh por encima de la subsistencia se paga sin subsidio, así que bajar hasta el umbral vale más en pesos | Tarifa y subsidio de las facturas; hogares por encima del umbral |
+| H3 | En estratos 1 a 3, cada kWh por encima de la subsistencia se paga sin subsidio, así que bajar hasta el umbral vale más en pesos | Tarifa y subsidio de las facturas; hogares por encima del umbral. Todos los hogares de la muestra reciben subsidio, así que H3 aplica a los 22 |
 | H4 | Mora previa + factura que sube = más expuesto a un alza de tarifa | Modelo de mora con la factura "estresada" en +10, +20 y +30 % |
-| H5 | Las notificaciones de la app se asocian a pagos más rápidos o a cambios de consumo | Comparación antes/después dentro de cada hogar. Ojo: si los recordatorios se envían a quien ya va tarde, comparar entre hogares da un resultado sesgado |
+| H5 | Los datos no traen notificaciones. Se cambia por: pagar por la plataforma digital se asocia a menos mora | Variable del modelo de pago, contando solo los pagos digitales anteriores a cada factura. Es asociación, no causa |
 | H6 | Cada hogar reacciona distinto al calor, así que El Niño le pega distinto | Pendiente kWh/°C por hogar contra la temperatura diaria |
 
 ## 7. Definiciones (provisionales ⚠️)
@@ -114,7 +117,9 @@ Dos advertencias:
 | ICE | 0 a 100. Alto = hogar eficiente, poco concentrado en la hora pico y al día con sus pagos. Bajo = más oportunidad de mejora |
 | Consumo permanente (carga base) | Percentil 10 del consumo horario entre 1 y 5 a. m. de cada ventana de 30 días; se toma la mediana de las ventanas y se expresa en W |
 | Hora pico (punta) | 18:00–21:59 ⚠️ confirmar con EPM |
-| Mora | Factura con días de mora > 0 ⚠️ confirmar si usan un umbral |
+| Mora | Factura con más de N días de atraso. ⚠️ Decisión pendiente del equipo: con cualquier atraso (N = 0), la mora mide la costumbre de pagar tarde, no el riesgo de dejar de pagar. La propuesta es N = 30 (más de un ciclo sin pagar). El pipeline compara el modelo con la regla simple para N = 0, 15, 30 y 60 |
+| Factura sin desenlace | Vence después del corte, o sigue abierta sin haber pasado el umbral: todavía no se sabe si cae en mora, y el modelo no la usa para entrenar |
+| Mes de consumo de una factura | El de unos 18 días antes de su emisión; luego se asigna en orden dentro de cada hogar |
 | Segmento energético | Grupo del hogar según su mezcla de tipos de día, su nivel de consumo y su carga base |
 | Uso final estimado | kWh/mes atribuidos a cada categoría del portal: consumo permanente, iluminación, alta potencia y motores (más solar, si aparece) |
 | Ahorro | kWh/mes y $/mes; los pesos, al precio marginal (sección 8) |
@@ -144,7 +149,7 @@ GWh = Σ_s N_s × promedio_{h∈s}(ΔE_h) × T × a / 1.000.000
 ### Reglas para que las cifras aguanten
 
 - Escenarios de adopción de **5, 15 y 30 %**. Nunca una sola cifra.
-- **Reponderar por estrato:** 22 hogares no representan a los clientes de EPM. Se reponderan con la distribución por estrato de EPM ⚠️.
+- **Representatividad:** 22 hogares no representan a los clientes de EPM, y el estrato no varía en la muestra, así que no se puede reponderar por estrato. El aporte se reporta por cada 100.000 hogares parecidos a los de la muestra, y se dice así ⚠️.
 - **No sumar los picos de cada hogar como si fueran simultáneos.** Se usa el consumo de todos en la misma hora pico (coincidencia).
 
 ### Agua que se queda en el embalse
@@ -176,19 +181,21 @@ Con 22 hogares, meter estrato o zona como variables de un modelo produce "efecto
 
 | Variable | De dónde sale | Para qué sí | Para qué no |
 |---|---|---|---|
-| Estrato | Cuentas, o deducido del % de subsidio de las facturas | Describir segmentos, escalar a EPM (reponderar), medir el riesgo tarifario | Bajar el ICE o negar productos a un hogar por ser de estrato bajo |
-| Ubicación | Cuentas, si viene y varía | Por su efecto real: la altitud cambia el umbral de subsistencia (130 o 173 kWh ⚠️) y el clima | Como variable "sí/no" en un modelo |
+| Estrato | Deducido del subsidio y la contribución de las facturas (las cuentas no lo traen). En la muestra no varía | Calcular el precio marginal del kWh (subsidio hasta la subsistencia) | Segmentar o reponderar (no hay variación); bajar el ICE o negar productos por estrato |
+| Ubicación | No viene en los datos | Se asume el umbral de subsistencia de Medellín (130 kWh) ⚠️ | — |
 | Temperatura | Histórico público (Open-Meteo) de Medellín o del municipio; solo se envían fechas y coordenadas | Sensibilidad kWh/°C por hogar: cuánto le pega El Niño | — |
 | Calendario | Festivos, fines de semana, vacaciones, diciembre y primas de junio y diciembre | Explicar patrones de consumo y de pago | — |
-| Notificaciones de la app | CSV del reto | Canal para ejecutar el plan; comparación antes/después en cada hogar | Afirmar que causan el pago si se envían de forma dirigida |
+| Pago por la plataforma digital | `facturas.csv` (no hay notificaciones) | Canal para ejecutar el plan; variable del modelo de pago, solo con pagos anteriores a cada factura | Afirmar que pagar por la app causa pagar a tiempo |
 
 ## 10. Riesgos y cómo se tapan
 
 | Riesgo | Por qué duele | Parche |
 |---|---|---|
 | Solo 22 hogares | Agrupaciones, modelos y comparaciones inestables; dos jurados son científicos de datos | Agrupar ~1.500 semanas-hogar, modelar ~400 facturas, ICE con umbrales fijos |
-| El modelo de mora "ve el futuro" | Métricas infladas que se caen en la final | Solo información disponible al emitir cada factura; validación con meses posteriores |
-| Representatividad | 22 hogares no son EPM | Reponderar por estrato, dar rangos y escenarios |
+| El modelo de mora "ve el futuro" | Métricas infladas que se caen en la final | Cada factura solo usa lo que se sabía al emitirla: los días de atraso de las anteriores se cuentan hasta esa fecha, y una abierta que no ha pasado el umbral no cuenta. Hay una prueba automática que lo verifica |
+| Definición de mora | Con cualquier atraso, casi todos los hogares están "en mora" y el modelo mide costumbre, no riesgo | Elegir el umbral con la tabla del pipeline y preguntarlo en el foro ⚠️ |
+| Perfiles inestables | Los hogares tienen casi la misma forma de día: los grupos cambian con otra muestra | No apoyar el pitch en ellos; ⚠️ propuesta: segmentar por nivel, carga base y tendencia |
+| Representatividad | 22 hogares no son EPM, y el estrato no varía en la muestra | Escenarios y rangos, decir para qué tipo de hogar valen las cifras |
 | Datos por hora para señales de uso | Una ducha de 10 minutos se diluye en la hora | Hablar de "señales", no de aparatos; probar en sintéticos; usar la corriente si es máxima |
 | Cifras infladas | Un jurado con 17 años en centrales las desarma | Fórmulas explícitas, coincidencia, escenarios y horizonte de tiempo |
 | Regla de IA y datos | Descalificación (términos §8 y §13) | Trabajo "en ciego" (ver `CLAUDE.md`) |
@@ -212,7 +219,7 @@ Los 10 finalistas se califican de 1 a 5 (en pasos de 0,5) en cada criterio. El p
 |---|---|---|
 | Rigor técnico | 25 % | Limpieza documentada; validación con meses posteriores y por hogar; comparación contra una regla simple; usos coherentes con el total; todo reproducible con sintéticos |
 | Impacto ante El Niño | 20 % | MW, GWh, m³ de agua y clientes en riesgo, por escenario y con supuestos |
-| Creatividad e innovación | 15 % | Señales de uso, la rutina (perfiles por semana) separada de los eventos (usos), notificaciones como canal, agua del embalse |
+| Creatividad e innovación | 15 % | Señales de uso, la rutina (perfiles por semana) separada de los eventos (usos), la plataforma digital como canal, agua del embalse |
 | Correlaciones y visualizaciones | 15 % | Consumo por hora y temporada, temperatura, segmentos; gráficos que se entienden solos |
 | Escalabilidad y aplicabilidad | 15 % | ICE con umbrales fijos, proceso que corre para miles de hogares, canal = app de EPM |
 | Presentación | 10 % | Pitch de 3 min con una historia, la ficha de un hogar y cifras que se recuerdan |

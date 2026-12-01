@@ -2,6 +2,21 @@
 
 Cronograma, reparto y preguntas para la organización. Se actualiza a medida que avanzamos.
 
+## Estado (martes 1, noche)
+
+**Hecho:**
+- Los datos reales están cargados y validados en la máquina de José: el medidor cuadra con las facturas, y la foto de mora de EPM (`dias_mora.csv`) cuadra con lo que calculamos.
+- El adaptador del formato de EPM (`ice/epm.py`) y todo el pipeline corren con los datos reales y con el portafolio real.
+- Salud de pago sin fuga de información, comparada con una regla simple justa, con cuatro definiciones de mora.
+
+**Decisiones del equipo antes de seguir:**
+1. **Definición de mora.** Propuesta: más de 30 días de atraso.
+2. **Matriz señal → producto** (`config.PRODUCTO_POR_SENAL`). La valida José.
+3. **Perfiles.** La forma del día no separa bien a los hogares. Propuesta: segmentar por nivel, carga base y tendencia.
+4. **Pesos del ICE.** La hora pico pesa poco, y es la palanca de El Niño. Hay que decidir si se le da peso por su valor en punta.
+
+**Atrasado frente al cronograma:** la exploración con gráficos (martes 11:30–14:00).
+
 ## Fechas que mandan (portal)
 
 | Cuándo | Qué |
@@ -36,13 +51,13 @@ Los dos deben poder explicar y defender todo (términos §13).
 
 | Hora | Qué | Quién |
 |---|---|---|
-| 8:00–10:00 | Inauguración. Anotar todo lo que cambie los supuestos de `01-problema.md` | los dos |
-| 10:00–11:30 | Descargar el .zip a `data/raw/` y correr `uv run python -m ice.cargar data/raw --describir`. Pegarle a Claude solo esa salida (metadatos) para confirmar que cuadra con el diccionario de datos; el adaptador `ice/epm.py` ya lee ese formato. Después, `uv run python -m ice.pipeline --datos data/raw`, que imprime las notas del adaptador (conteos), el reporte de calidad y los resultados agregados | Yader |
-| 11:30–14:00 | Exploración: Claude prepara los gráficos con una guía de qué buscar; Yader los lee y cuenta lo que ve. Actualizar la lista de verificación de `01-problema.md` | Yader |
-| 11:30–14:00 | Matriz señal → producto con el portafolio real | José |
-| 14:00–19:00 | Perfiles, carga base y señales de uso | Yader + Claude |
-| 19:00–22:30 | Salud de pago: definición de mora, comparación con la regla simple y validación | Yader + Claude |
-| 22:30 | Preguntas del foro listas | José |
+| 8:00–10:00 | Inauguración. **Hecho:** no hablaron de IA con los datos; solo pidieron declarar su uso | los dos |
+| 10:00–11:30 | Cargar los datos a `data/raw/`, `uv run python -m ice.cargar data/raw --describir` y `uv run python -m ice.pipeline --datos data/raw`. A Claude se le pega solo la salida (conteos y agregados). **Hecho**, en tres corridas: el formato real pidió un adaptador (`ice/epm.py`) | José |
+| 11:30–14:00 | Exploración: Claude prepara los gráficos con una guía de qué buscar; Yader los lee y cuenta lo que ve. **Pendiente** | Yader |
+| 11:30–14:00 | Matriz señal → producto con el portafolio real. **Propuesta** en `config.PRODUCTO_POR_SENAL`; falta que José la valide | José |
+| 14:00–19:00 | Perfiles, carga base y señales de uso. **Corren con datos reales**; los perfiles salen inestables (decisión pendiente) | Yader + Claude |
+| 19:00–22:30 | Salud de pago: definición de mora, comparación con la regla simple y validación. **Hecho**; falta elegir la definición de mora | Yader + Claude |
+| 22:30 | Preguntas del foro listas. **Actualizadas** abajo | José |
 
 ### Miércoles 2
 
@@ -75,27 +90,25 @@ Los dos deben poder explicar y defender todo (términos §13).
 
 ## Preguntas
 
-### Martes, bloque de reglas (8:25) y Q&A (9:45)
+### Martes, Q&A de la inauguración
 
-Cabe una sola pregunta. Orden de prioridad:
-
-1. Si en las reglas no hablan de IA con los datos: *"¿Podemos usar un asistente de programación con IA que lea los datos, si lo declaramos?"*
-2. Si ya quedó claro, la primera de estas que siga abierta:
-   - ¿Contra qué base escalamos el aporte de todos los clientes? Número de clientes residenciales de EPM y su distribución por estrato.
-   - ¿Cómo definen la mora: cualquier día de atraso o un umbral?
-   - ¿Qué horas toman como punta para los MW evitados?
-
-No preguntar qué son los "usos" (lo define la página), cuánto dura el pitch, ni nada de "pérdidas de gas" (es un error de plantilla en los términos).
+Ya pasó. En las reglas no hablaron de IA con los datos; solo pidieron declarar su uso. Eso no es una aprobación para que la IA lea los datos, así que seguimos en modo ciego.
 
 ### Miércoles, foro
 
-Las respuestas son públicas: se pregunta por definiciones y criterios, no por nuestras ideas. Máximo 5 preguntas en el día.
+Las respuestas son públicas: se pregunta por definiciones y criterios, no por nuestras ideas. Máximo 5 preguntas en el día, en este orden:
 
-- ¿Hay un escenario de alza tarifaria de referencia para El Niño?
-- ¿Se pueden usar datos públicos externos, como la temperatura?
-- ¿El ICE debe incluir la salud de pago?
+1. ¿Cómo definen la mora: cualquier día de atraso o desde cierto número de días (por ejemplo, más de 30)?
+2. ¿Contra qué base escalamos el aporte de todos los clientes? Número de clientes residenciales de EPM (y por estrato, si se puede).
+3. ¿Qué horas toman como punta para los MW evitados?
+4. ¿Hay un escenario de alza tarifaria de referencia para El Niño?
+5. ¿Los productos del portafolio tienen costos o ahorros de referencia?
+
+Si queda espacio:
 - ¿Vale un repo con el notebook ejecutado sobre datos sintéticos, y los resultados reales en "Documentos adicionales"?
-- ¿El portafolio trae costos o ahorros de referencia por producto?
+- Si José lo decide: ¿podemos usar un asistente de IA que lea los datos, si lo declaramos?
+
+No preguntar qué son los "usos" (lo define la página), cuánto dura el pitch, ni nada de "pérdidas de gas" (es un error de plantilla en los términos).
 
 ## Lista para entregar
 
