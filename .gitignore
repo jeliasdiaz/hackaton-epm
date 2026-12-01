@@ -1,0 +1,22 @@
+# Datos de EPM y todo lo que se calcula con ellos: nunca al repo.
+# Portal del reto: "Úsalos solo para la hackatón: no los compartas ni los publiques en tu repositorio."
+data/
+salidas/
+*.zip
+*.csv
+*.xlsx
+*.xls
+*.parquet
+
+# Estrategia frente al jurado (el link del repo se les entrega)
+privado/
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ipynb_checkpoints/
+
+# Claude Code: configuración personal de cada quien
+.claude/settings.local.json

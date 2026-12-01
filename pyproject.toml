@@ -1,0 +1,25 @@
+[project]
+name = "hackaton-epm"
+version = "0.1.0"
+description = "ICE: Índice de Comportamiento Energético del hogar · Hackatón Innóvate Grupo EPM 2026"
+requires-python = ">=3.12"
+dependencies = [
+    "holidays>=0.109",
+    "numpy>=2.5.5",
+    "pandas>=3.1.2",
+    "plotly>=7.2.0",
+    "pyarrow>=26.0.1",
+    "requests>=2.34.2",
+    "scikit-learn>=1.9.1",
+    "streamlit>=1.67.0",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+
+[dependency-groups]
+dev = [
+    "ipykernel>=7.4.0",
+    "pytest>=9.2.0",
+]

@@ -1,0 +1,28 @@
+{
+  "permissions": {
+    "deny": [
+      "Read(./data/raw/**)",
+      "Read(./salidas/real/**)",
+      "Edit(./data/raw/**)",
+      "Edit(./salidas/real/**)",
+      "Read(/data/raw/**)",
+      "Read(/salidas/real/**)",
+      "Edit(/data/raw/**)",
+      "Edit(/salidas/real/**)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/bloquear-datos-reales.py\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}
