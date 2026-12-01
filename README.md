@@ -37,6 +37,7 @@ uv run python -m ice.sintetico                          # genera data/sintetico/
 uv run python -m ice.pipeline --datos data/sintetico    # resultados en salidas/sintetico/
 uv run streamlit run app/tablero.py                     # tablero en http://localhost:8501
 uv run pytest
+uv run python -m ice.escala --hogares 22 110 220            # prueba de escala (hogares por minuto)
 uv run jupyter execute --inplace notebooks/ice_de_punta_a_punta.ipynb   # vuelve a ejecutar el notebook
 ```
 
