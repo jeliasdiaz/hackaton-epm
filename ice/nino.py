@@ -58,12 +58,17 @@ def riesgo_tarifario(modelo, sig: pd.DataFrame, f: pd.DataFrame) -> tuple[pd.Dat
     nueva queda muy por encima de la más alta que han pagado a tiempo (señal de capacidad de pago).
 
     El margen evita confundir riesgo con inflación: las facturas recientes casi siempre son las más altas.
+
+    Un alza nunca baja el riesgo de un hogar por debajo del que tiene sin alza. Si el modelo le da
+    signo negativo al valor de la factura (pasa cuando se mueve junto con los kWh), su efecto no se
+    usa y el riesgo por alza sale solo del criterio de capacidad de pago: no se inventa un efecto.
     """
     umbral = min(0.9, config.FACTOR_RIESGO_PREVALENCIA * float(f["mora"].mean()))
     max_a_tiempo = f[f["mora"] == 0].groupby("id_hogar")["valor_cop"].max().reindex(sig.index).fillna(0)
+    sin_alza = pago.predecir(modelo, sig, 0.0)
     detalle, resumen = {}, []
-    for alza in config.ALZAS_TARIFA:
-        p = pago.predecir(modelo, sig, alza)
+    for alza in (0.0, *sorted(config.ALZAS_TARIFA)):   # sin alza: los que ya están en riesgo hoy
+        p = pago.predecir(modelo, sig, alza).clip(lower=sin_alza)
         nuevo = sig["valor_ref_cop"] * (1 + alza)
         riesgo = (p >= umbral) | (nuevo > max_a_tiempo * (1 + config.MARGEN_CAPACIDAD))
         etiqueta = f"{alza:.0%}"

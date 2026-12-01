@@ -20,6 +20,8 @@ def test_punta_a_punta(tablas, tmp_path):
     esc = resumen["nino"]["escenarios"]
     assert [e["adopcion"] for e in esc] == sorted(e["adopcion"] for e in esc)
     assert esc[0]["mw_evitados_punta"] <= esc[-1]["mw_evitados_punta"]   # más adopción, más MW
+    en_riesgo = [x["hogares_en_riesgo"] for x in resumen["nino"]["riesgo_tarifario"]]
+    assert en_riesgo == sorted(en_riesgo)                                # más alza, nunca menos riesgo
     assert r["ice"]["min"] >= 0 and r["ice"]["max"] <= 100
 
 

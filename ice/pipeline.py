@@ -173,7 +173,8 @@ def imprimir(r: dict, salida: Path) -> None:
         print(f"Adopción {e['adopcion']:.0%}: {e['mw_evitados_punta']} MW en punta · {e['gwh_ahorrados']} GWh · "
               f"{e['agua_m3']:,} m³ de agua ({e['piscinas_olimpicas']} piscinas olímpicas)".replace(",", "."))
     print("Riesgo por alza tarifaria:", ", ".join(
-        f"+{x['alza_tarifa']:.0%} → {x['hogares_en_riesgo']} hogares ({x['pct_hogares']:.0%})" for x in n["riesgo_tarifario"]))
+        f"{'sin alza' if x['alza_tarifa'] == 0 else format(x['alza_tarifa'], '+.0%')} → {x['hogares_en_riesgo']} hogares "
+        f"({x['pct_hogares']:.0%})" for x in n["riesgo_tarifario"]))
     print(f"\nResultados en {salida}/ ({r['segundos']} s)")
 
 
