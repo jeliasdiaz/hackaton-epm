@@ -17,6 +17,22 @@ Cronograma, reparto y preguntas para la organización. Se actualiza a medida que
 
 **Atrasado frente al cronograma:** la exploración con gráficos (martes 11:30–14:00).
 
+## Estado (martes 1, 6 p. m.)
+
+**Hecho:**
+- Tablero de decisiones (`app/tablero.py`): resumen y prioridades, ficha del hogar, El Niño, portafolio, prepago, ICE, exploración y rigor. Corre en local.
+- Política del portafolio por riesgo: riesgo alto → prepago con crédito y eficiencia; riesgo bajo → paneles (con batería si consume más de noche) o solar comunitaria.
+- Prepago con crédito simulado con el consumo diario real (`ice/prepago.py`).
+- La P(mora) se explica: fórmula, desglose por hogar, calibración y qué tanto acierta cada corte.
+- Notebook de punta a punta sobre los sintéticos (`notebooks/ice_de_punta_a_punta.ipynb`).
+
+**Decisiones pendientes:**
+1. **Definición de mora y corte de riesgo alto.** El pipeline imprime, con cada definición, qué tanto acierta cada corte y cuántos hogares irían a prepago. Con los reales, "más de 15 días" le gana a la regla simple en las dos validaciones. Hoy: más de 0 días y corte de 30 %.
+2. **Matriz señal → producto** con la nueva política (`config.PRODUCTO_POR_SENAL`). La valida José.
+3. **Peso de la hora pico en el ICE** (5 %): es la palanca de El Niño.
+4. **Vigencia de la Resolución CREG 101 120 de 2026** (factor 1,30 del exceso en prepago).
+5. Perfiles: siguen inestables con los reales (no se usan para decidir).
+
 ## Fechas que mandan (portal)
 
 | Cuándo | Qué |
@@ -112,10 +128,10 @@ No preguntar qué son los "usos" (lo define la página), cuánto dura el pitch, 
 
 ## Lista para entregar
 
-- [ ] Video en YouTube de máximo 3 min (no listado, si se permite)
+- [ ] Video en YouTube de máximo 3 min, **público** (en la inauguración dijeron que si no está público, se descalifica)
 - [ ] Repo sin datos: `git log --all --stat` sin CSV, ZIP ni salidas
 - [ ] README con "Uso de IA" al día
-- [ ] Notebook de punta a punta
+- [x] Notebook de punta a punta (sobre los sintéticos; con los reales no se sube)
 - [ ] Tabla del ICE, fichas y reporte de El Niño (documentos adicionales)
 - [ ] Nombre y descripción de la solución
 - [ ] Entregado antes de las 9:15

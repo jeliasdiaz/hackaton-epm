@@ -28,7 +28,10 @@ uv run python -m ice.sintetico                          # genera data/sintetico/
 uv run python -m ice.pipeline --datos data/sintetico    # resultados en salidas/sintetico/
 uv run streamlit run app/tablero.py                     # tablero en http://localhost:8501
 uv run pytest
+uv run jupyter execute --inplace notebooks/ice_de_punta_a_punta.ipynb   # vuelve a ejecutar el notebook
 ```
+
+El notebook [`notebooks/ice_de_punta_a_punta.ipynb`](notebooks/ice_de_punta_a_punta.ipynb) recorre todo el proceso (ETL, variables, modelos, scoring, portafolio, prepago y El Niño) sobre los datos sintéticos, y al final comprueba que da lo mismo que el pipeline. Con datos reales se ejecuta en local cambiando `DATOS`; ese notebook ejecutado no se sube al repositorio.
 
 Con los datos reales (solo en la máquina del equipo):
 
@@ -60,7 +63,7 @@ ice/            paquete: carga, calidad, variables, perfiles, usos, pago, índic
 tests/          pruebas sobre datos sintéticos
 docs/           planteamiento y plan de trabajo
 app/            tablero para tomar decisiones (Streamlit, solo local)
-notebooks/      notebook de punta a punta · por construir
+notebooks/      notebook de punta a punta, ejecutado sobre los datos sintéticos
 ```
 
 ## Uso de IA
@@ -72,4 +75,4 @@ Los términos de la hackatón (§13) permiten herramientas de IA siempre que su 
 - **Sin datos de EPM:** el asistente nunca recibió datos de EPM. Trabajó solo con datos sintéticos y con metadatos (nombres de columnas, conteos y errores sin valores). Un hook de Claude Code ([.claude/hooks/bloquear-datos-reales.py](.claude/hooks/bloquear-datos-reales.py)) bloquea cualquier acceso del asistente a los datos reales y a los resultados calculados con ellos.
 - **Lo que hizo el equipo:** el análisis de los datos reales, las decisiones de modelado y la defensa técnica.
 
-Librerías de terceros: pandas, NumPy, scikit-learn, Plotly, Streamlit, holidays (ver `pyproject.toml`).
+Librerías de terceros: pandas, NumPy, scikit-learn, SciPy, Plotly, Streamlit, Matplotlib, holidays (ver `pyproject.toml`).
