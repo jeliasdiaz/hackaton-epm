@@ -15,7 +15,8 @@ from pathlib import Path
 
 import pandas as pd
 
-from ice import calidad, clima, config, features, indice, nino, pago, perfiles, portafolio, prepago, sintetico, usos
+from ice import (calidad, clima, coach, config, features, indice, nino, pago, perfiles, portafolio, prepago,
+                 sintetico, usos)
 from ice.cargar import cargar
 
 
@@ -70,6 +71,9 @@ def correr_tablas(tablas: dict[str, pd.DataFrame], salida: Path | str, semilla: 
     met_pago["modelo"] = pago.describir_modelo(modelo)          # la fórmula completa, para el tablero
     met_pago["mora_dias_umbral"] = config.MORA_DIAS_UMBRAL
     met_pago["por_umbral"] = pago.comparar_umbrales(tablas["facturas"], tablas["pagos"], hogares, semilla)
+    # El argumento de la definición y el corte de hoy, y con cuánta anticipación se marca una factura
+    met_pago["argumento"] = {**pago.argumento(met_pago),
+                             "dias_emision_a_vencimiento": pago.dias_emision_a_vencimiento(facturas)}
     sig = pago.siguiente(facturas)
     prob_mora = pago.predecir(modelo, sig)
 
@@ -90,16 +94,26 @@ def correr_tablas(tablas: dict[str, pd.DataFrame], salida: Path | str, semilla: 
     # Qué señal atiende cada producto lo dice siempre config.PRODUCTO_POR_SENAL, no una columna vieja del archivo
     catalogo = portafolio.catalogo(catalogo.drop(columns="senal", errors="ignore").drop_duplicates("id_producto"))
     recomendaciones = portafolio.recomendar(senales, catalogo)
+    # Riesgo alto: la ruta solar queda como siguiente paso, no se le niega
+    siguiente_paso = portafolio.siguiente_paso(variables, detectores, prob_mora, estrato, catalogo)
 
-    # 4b. Prepago con crédito para los hogares de riesgo alto (simulación con su consumo diario real)
+    # 4b. Prepago con crédito para los hogares de riesgo alto (simulación con su consumo diario real).
+    # Caso base: el prepago no baja el consumo; con efecto: lo que se midió en Ciudad del Cabo
     diario = prepago.consumo_diario(ami)
     en_riesgo = prob_mora.index[prob_mora >= config.UMBRAL_RIESGO_PRODUCTO]
     sim_prepago = prepago.simular(diario, variables["base_w"], precio, hogares=en_riesgo)
+    sim_con_efecto = prepago.simular(diario, variables["base_w"], precio, hogares=en_riesgo,
+                                     reduccion=config.REDUCCION_PREPAGO_EVIDENCIA)
+
+    # 4c. Capa digital: coach hídrico (todos) y billetera energética (riesgo bajo, estrato medio)
+    seg_coach = coach.seguimiento(diario)
+    capas = coach.capas(variables, estrato, prob_mora, sig["valor_ref_cop"], seg_coach)
 
     # 5. El Niño
     plan = nino.plan_por_hogar(recomendaciones, variables.index)
     escenarios, base_escala = nino.escenarios(plan, estrato)
     por_cliente = nino.promedio_por_cliente(plan, estrato)
+    variantes, efectos = nino.variantes(plan, nino.consumo_hogar(variables), estrato, en_riesgo)
     riesgo_hogar, riesgo = nino.riesgo_tarifario(modelo, sig, facturas)
 
     # Escribir resultados
@@ -123,8 +137,13 @@ def correr_tablas(tablas: dict[str, pd.DataFrame], salida: Path | str, semilla: 
     sensibilidad.to_csv(salida / "sensibilidad_ice.csv", index=False)
     senales.to_csv(salida / "senales.csv", index=False)
     recomendaciones.to_csv(salida / "recomendaciones.csv", index=False)
+    siguiente_paso.to_csv(salida / "siguiente_paso.csv", index=False)
+    seg_coach.to_csv(salida / "coach_seguimiento.csv", index=False)
+    capas.to_csv(salida / "capas_digitales.csv")
+    portafolio.supuestos_capas().to_csv(salida / "supuestos_capas.csv", index=False)
     plan.join(riesgo_hogar).to_csv(salida / "nino_plan_hogar.csv")
     escenarios.to_csv(salida / "nino_escenarios.csv", index=False)
+    variantes.to_csv(salida / "nino_variantes.csv", index=False)
     riesgo.to_csv(salida / "riesgo_tarifario.csv", index=False)
 
     resumen = {
@@ -140,7 +159,10 @@ def correr_tablas(tablas: dict[str, pd.DataFrame], salida: Path | str, semilla: 
         "prepago": {**prepago.totales(sim_prepago), "umbral_riesgo": config.UMBRAL_RIESGO_PRODUCTO,
                     "supuestos": {"reduccion": config.REDUCCION_PREPAGO, "recarga_sobre_meta": config.RECARGA_SOBRE_META,
                                   "ahorro_objetivo": config.AHORRO_OBJETIVO, "factor_exceso": config.FACTOR_EXCESO,
-                                  "condonacion": config.CONDONACION_CREDITO},
+                                  "condonacion": config.CONDONACION_CREDITO,
+                                  "reduccion_evidencia": config.REDUCCION_PREPAGO_EVIDENCIA},
+                    # Con la baja de consumo que se midió en Ciudad del Cabo (escenario, no caso base)
+                    "con_efecto": prepago.totales(sim_con_efecto),
                     # ¿Y si no alcanza a recargar toda su meta? El caso que de verdad pone a prueba el crédito
                     "si_recarga": [{"recarga_sobre_meta": f, **prepago.totales(prepago.simular(
                         diario, variables["base_w"], precio, recarga=f, hogares=en_riesgo))} for f in (0.9, 0.8, 0.7)]},
@@ -149,7 +171,12 @@ def correr_tablas(tablas: dict[str, pd.DataFrame], salida: Path | str, semilla: 
         "nino": {"base": base_escala, "escenarios": escenarios.to_dict("records"),
                  "promedio_por_cliente": por_cliente,   # sin redondear: el tablero recalcula los escenarios con él
                  "meses_episodio": config.MESES_EPISODIO,
+                 # Capas acumuladas (plan medido, + coach para todos, + efecto del prepago) y sus promedios
+                 "variantes": variantes.to_dict("records"), "efectos": efectos,
+                 "consumo_por_cliente": efectos["consumo_por_cliente"],
                  "riesgo_tarifario": riesgo.to_dict("records")},
+        "coach": coach.totales(seg_coach, capas),
+        "siguiente_paso": siguiente_paso["nombre"].value_counts().to_dict(),
         "segundos": round(time.perf_counter() - t0, 1),
     }
     if "verdad" in tablas:   # solo con datos sintéticos: los detectores contra la verdad conocida
@@ -164,6 +191,36 @@ def correr_tablas(tablas: dict[str, pd.DataFrame], salida: Path | str, semilla: 
 
 def _met(m: dict) -> str:
     return f"AUC {m.get('auc')} · AUC-PR {m.get('auc_pr')}"
+
+
+def _imprimir_argumento(a: dict) -> None:
+    """El argumento de la definición de mora y del corte de hoy, listo para decirlo (solo agregados)."""
+    if not a:
+        return
+    print(f"Argumento de hoy (mora = más de {a['mora_mas_de_dias']} días, riesgo alto desde "
+          f"{a['corte_riesgo_alto']:.0%}):")
+    for prueba, nombre in (("meses_posteriores", "meses posteriores"), ("hogares_nuevos", "hogares que no vio")):
+        x = a.get(prueba)
+        if not x or not x.get("corte"):
+            continue
+        c, cr = x["corte"], x.get("contra_regla")
+
+        def pc(v) -> str:
+            return "—" if v is None else f"{v:.0%}"
+
+        ic = [c.get("ic95_exh_bajo"), c.get("ic95_exh_alto")]
+        texto = (f"  {nombre}: marca el {pc(c['pct_marcadas'])} de las facturas y ahí está el "
+                 f"{pc(c['exhaustividad'])} de la mora (IC95 {pc(ic[0])}–{pc(ic[1])}, {c['facturas_en_mora']} "
+                 f"facturas en mora): {c['veces_azar']} veces lo que atraparía marcar al azar")
+        if cr:
+            texto += (f". La regla simple marca el {pc(cr['pct_marcadas'])} y atrapa el "
+                      f"{pc(cr['regla_exhaustividad'])}; marcando las mismas, el modelo atrapa el "
+                      f"{pc(cr['modelo_exhaustividad'])}")
+        print(texto)
+    if a.get("dias_emision_a_vencimiento") is not None:
+        d = a["dias_emision_a_vencimiento"]
+        print(f"  Anticipación: se marca el día de la emisión; el vencimiento llega {d:.0f} días después (mediana) y la "
+              f"mora, {a['mora_mas_de_dias']} días más tarde: unos {d + a['mora_mas_de_dias']:.0f} días antes.")
 
 
 def imprimir(r: dict, salida: Path) -> None:
@@ -218,6 +275,7 @@ def imprimir(r: dict, salida: Path) -> None:
             print(f"    desde {a['umbral']:.0%}: {hogares} de {u['hogares_total']} hogares a prepago · marca el "
                   f"{a['pct_marcadas']:.0%} de las facturas · {a['precision']:.0%} de las marcadas cayó en mora · "
                   f"atrapa el {a['exhaustividad']:.0%} de la mora{corte}")
+    _imprimir_argumento(g.get("argumento", {}))
     i = r["ice"]
     print("\n== ICE ==")
     print("Pesos:", ", ".join(f"{indice.NOMBRES[k]} {v:.0%}" for k, v in i["pesos"].items()))
@@ -240,16 +298,41 @@ def imprimir(r: dict, salida: Path) -> None:
     if pp.get("hogares"):
         print(f"\nPrepago con crédito (P(mora) ≥ {pp['umbral_riesgo']:.0%}): {pp['hogares']} hogares, "
               f"{pp['meses_simulados']} meses simulados; ahorro {pp['ahorro_kwh_por_hogar_mes']} kWh por hogar-mes")
+        print(f"  Caso base: no baja el consumo ({pp['supuestos']['reduccion']:.0%}).")
         print(f"  Si recarga el {pp['supuestos']['recarga_sobre_meta']:.0%} de su meta: {linea_prepago(pp)}")
         for x in pp.get("si_recarga", []):
             print(f"  Si recarga el {x['recarga_sobre_meta']:.0%} de su meta: {linea_prepago(x)}")
+        if pp.get("con_efecto", {}).get("hogares"):
+            ce = pp["con_efecto"]
+            print(f"  Con la baja de Ciudad del Cabo ({pp['supuestos']['reduccion_evidencia']:.0%}, escenario): "
+                  f"ahorro {ce['ahorro_kwh_por_hogar_mes']} kWh por hogar-mes · {linea_prepago(ce)}")
     else:
         print("\nPrepago con crédito: ningún hogar de riesgo alto con historia suficiente para simular.")
+    if r.get("siguiente_paso"):
+        print("Siguiente paso de los hogares de riesgo alto (ruta solar, cuando baje su riesgo):",
+              ", ".join(f"{k}: {v}" for k, v in r["siguiente_paso"].items()))
+    c = r.get("coach", {})
+    if c:
+        al = c["alerta_mitad_de_mes"]
+        if al.get("meses"):
+            print(f"\n== Capa digital ==\nCoach hídrico (para todos, efecto supuesto {c['efecto_coach']:.0%}): la "
+                  f"alerta del día {c['dia_alerta']} acierta cómo cierra el mes en el {al['acierto']:.0%} de "
+                  f"{al['meses']} meses (decir siempre lo mismo acertaría el {al['acierto_sin_alerta']:.0%}) · se "
+                  f"pasan de su consumo de siempre el {al['pct_meses_que_se_pasan']:.0%} · de esos, avisa a tiempo el "
+                  f"{al['avisa_a_tiempo'] or 0:.0%} · falsas alarmas {al['falsas_alarmas'] or 0:.0%} · ganarían el "
+                  f"premio el {al['pct_meses_con_premio']:.0%}")
+        print(f"Hogares por encima de los eficientes parecidos: {c['pct_hogares_sobre_eficientes']:.0%} · "
+              f"billetera energética: {c['billetera_elegibles']} hogares elegibles")
     n = r["nino"]
     print(f"\n== El Niño ({n['base']}; episodio de {config.MESES_EPISODIO} meses) ==")
     for e in n["escenarios"]:
         print(f"Adopción {e['adopcion']:.0%}: {e['mw_evitados_punta']} MW en punta · {e['gwh_ahorrados']} GWh · "
               f"{e['agua_m3']:,} m³ de agua ({e['piscinas_olimpicas']} piscinas olímpicas)".replace(",", "."))
+    if n.get("variantes"):
+        print("Por capas (cada una sobre lo que deja la anterior):")
+        for e in n["variantes"]:
+            print(f"  {e['adopcion']:.0%} · {e['variante']}: {e['mw_evitados_punta']} MW · {e['gwh_ahorrados']} GWh · "
+                  f"{e['agua_m3']:,} m³".replace(",", "."))
     print("Riesgo por alza tarifaria:", ", ".join(
         f"{'sin alza' if x['alza_tarifa'] == 0 else format(x['alza_tarifa'], '+.0%')} → {x['hogares_en_riesgo']} hogares "
         f"({x['pct_hogares']:.0%})" for x in n["riesgo_tarifario"]))

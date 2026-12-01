@@ -151,16 +151,79 @@ def _calibracion(y: np.ndarray, p: np.ndarray, grupos: int = 4) -> list[dict]:
     return filas
 
 
-def _umbral_alto(y: np.ndarray, p: np.ndarray, umbrales=(0.1, 0.2, 0.25, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9)) -> list[dict]:
+CORTES = (0.1, 0.2, 0.25, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9)
+
+
+def _wilson(k: int, n: int, z: float = 1.96) -> list[float] | None:
+    """Intervalo de 95 % para una proporción k/n (Wilson: no se sale de [0, 1] con pocos casos)."""
+    if n == 0:
+        return None
+    p = k / n
+    den = 1 + z ** 2 / n
+    centro = (p + z ** 2 / (2 * n)) / den
+    margen = z * np.sqrt(p * (1 - p) / n + z ** 2 / (4 * n ** 2)) / den
+    return [round(float(max(0.0, centro - margen)), 3), round(float(min(1.0, centro + margen)), 3)]
+
+
+def _umbral_alto(y: np.ndarray, p: np.ndarray, umbrales=None) -> list[dict]:
     """Si se llama "alta" a P(mora) ≥ umbral: qué parte de las facturas se marca, cuántas de las marcadas
-    cayeron en mora (precisión) y cuántas de las que cayeron en mora se marcaron (exhaustividad)."""
+    cayeron en mora (precisión) y cuántas de las que cayeron en mora se marcaron (exhaustividad, con su
+    intervalo de 95 % en ic95_exh_bajo e ic95_exh_alto). "veces_azar" = exhaustividad / parte marcada: marcando al azar el mismo número de
+    facturas se atraparía la misma parte de la mora que se marca, así que 2 es el doble que el azar."""
+    y, p = np.asarray(y, int), np.asarray(p, float)
     filas = []
-    for t in umbrales:
+    for t in sorted(set(umbrales or CORTES) | {config.UMBRAL_RIESGO_PRODUCTO}):
         marcadas = p >= t
+        en_mora = int((y == 1).sum())
+        atrapadas = int((marcadas & (y == 1)).sum())
+        exh = atrapadas / en_mora if en_mora else None
         filas.append({"umbral": t, "pct_marcadas": round(float(marcadas.mean()), 3),
                       "precision": round(float(y[marcadas].mean()), 3) if marcadas.any() else None,
-                      "exhaustividad": round(float(marcadas[y == 1].mean()), 3) if (y == 1).any() else None})
+                      "exhaustividad": round(exh, 3) if exh is not None else None,
+                      # el intervalo va en dos columnas (no en una lista) para que la tabla siga siendo numérica
+                      "ic95_exh_bajo": (_wilson(atrapadas, en_mora) or [None, None])[0],
+                      "ic95_exh_alto": (_wilson(atrapadas, en_mora) or [None, None])[1],
+                      "veces_azar": round(exh / float(marcadas.mean()), 2) if exh is not None and marcadas.any() else None,
+                      "facturas_en_mora": en_mora})
     return filas
+
+
+def _contra_regla(y: np.ndarray, p: np.ndarray, regla: np.ndarray) -> dict | None:
+    """Comparación justa con la regla simple: la regla marca k facturas (las del hogar cuya última factura
+    conocida cayó en mora). Si el modelo marca también k (las k de más riesgo), ¿cuánta mora atrapa cada uno?"""
+    y, p, regla = np.asarray(y, int), np.asarray(p, float), np.asarray(regla, float) >= 0.5
+    k, en_mora = int(regla.sum()), int((y == 1).sum())
+    if k == 0 or en_mora == 0:
+        return None
+    top = np.argsort(-p, kind="stable")[:k]
+    return {"facturas_marcadas": k, "pct_marcadas": round(k / len(y), 3),
+            "regla_exhaustividad": round(float((regla & (y == 1)).sum()) / en_mora, 3),
+            "modelo_exhaustividad": round(float(y[top].sum()) / en_mora, 3),
+            "regla_precision": round(float(y[regla].mean()), 3), "modelo_precision": round(float(y[top].mean()), 3)}
+
+
+def argumento(met: dict, umbral: float | None = None) -> dict:
+    """El argumento de la definición de mora y el corte de riesgo alto, en las dos validaciones: qué parte de
+    las facturas se marca, qué parte de la mora se atrapa (con su intervalo), cuántas veces el azar, y qué
+    hace la regla simple marcando el mismo número de facturas."""
+    umbral = config.UMBRAL_RIESGO_PRODUCTO if umbral is None else umbral
+    salida = {"mora_mas_de_dias": config.MORA_DIAS_UMBRAL, "corte_riesgo_alto": umbral}
+    for prueba in ("meses_posteriores", "hogares_nuevos"):
+        v = met.get(prueba)
+        if not v or not v.get("umbral_alto"):
+            continue
+        fila = next((f for f in v["umbral_alto"] if abs(f["umbral"] - umbral) < 1e-9), None)
+        salida[prueba] = {"corte": fila, "contra_regla": v.get("contra_regla")}
+    return salida
+
+
+def dias_emision_a_vencimiento(f: pd.DataFrame) -> float | None:
+    """Mediana de días entre la emisión y el vencimiento: la anticipación con la que se marca una factura
+    (se marca el día de la emisión; cae en mora cuando pasan más de MORA_DIAS_UMBRAL días del vencimiento)."""
+    if not {"fecha_emision", "fecha_vencimiento"} <= set(f.columns):
+        return None
+    d = (pd.to_datetime(f["fecha_vencimiento"]) - pd.to_datetime(f["fecha_emision"])).dt.days.dropna()
+    return float(d.median()) if len(d) else None
 
 
 def validar(f: pd.DataFrame, semilla: int = 42) -> dict:
@@ -183,6 +246,7 @@ def validar(f: pd.DataFrame, semilla: int = 42) -> dict:
                            "ic95_auc_pr": _intervalo_auc_pr(y[~ent], p, semilla)},
                 "regla_simple": _metricas(y[~ent], regla[~ent]),
                 "calibracion": _calibracion(y[~ent], p), "umbral_alto": _umbral_alto(y[~ent], p),
+                "contra_regla": _contra_regla(y[~ent], p, regla[~ent]),
             }
 
     n_grupos = min(5, d["id_hogar"].nunique())
@@ -194,7 +258,8 @@ def validar(f: pd.DataFrame, semilla: int = 42) -> dict:
         ok = ~np.isnan(fuera)
         res["hogares_nuevos"] = {"modelo": _metricas(y[ok], fuera[ok]), "regla_simple": _metricas(y[ok], regla[ok]),
                                  "calibracion": _calibracion(y[ok], fuera[ok]),
-                                 "umbral_alto": _umbral_alto(y[ok], fuera[ok])}
+                                 "umbral_alto": _umbral_alto(y[ok], fuera[ok]),
+                                 "contra_regla": _contra_regla(y[ok], fuera[ok], regla[ok])}
     return res
 
 

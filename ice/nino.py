@@ -69,6 +69,56 @@ def escenarios(plan: pd.DataFrame, estrato: pd.Series) -> tuple[pd.DataFrame, st
     return pd.DataFrame(filas), p["base"]
 
 
+def consumo_hogar(v: pd.DataFrame) -> pd.DataFrame:
+    """Consumo de cada hogar en las unidades del plan: kWh/mes y kW promedio en la hora pico."""
+    return pd.DataFrame({"kwh_mes": v["kwh_mes"],
+                         "kw_punta": v["kwh_dia"] * v["pct_punta"] / len(config.HORAS_PUNTA)}, index=v.index)
+
+
+VARIANTES = ("Plan por hogar", "+ Coach hídrico para todos", "+ Efecto del prepago")
+
+
+def variantes(plan: pd.DataFrame, consumo: pd.DataFrame, estrato: pd.Series, en_riesgo,
+              efecto_coach: float = config.EFECTO_COACH, efecto_prepago: float = config.REDUCCION_PREPAGO_EVIDENCIA,
+              adopciones=config.ADOPCION, meses: int = config.MESES_EPISODIO) -> tuple[pd.DataFrame, dict]:
+    """El Niño en capas acumuladas, para que se vea de dónde sale cada MW:
+    1. Plan por hogar: lo medido en las señales de cada hogar, en los que adoptan (adopción a).
+    2. + Coach hídrico: le llega a TODOS sin pedirlo y baja `efecto_coach` del consumo que queda
+       (Opower: 2 % en promedio).
+    3. + Efecto del prepago: en los hogares de riesgo alto que adoptan, baja `efecto_prepago` de lo que queda
+       (Ciudad del Cabo: ~13 %). Es el supuesto más lejano de estos datos: va de último.
+    Cada capa se aplica sobre lo que dejó la anterior: el mismo kWh no se cuenta dos veces.
+    Devuelve la tabla y los promedios por cliente con los que el tablero la recalcula con otra adopción."""
+    s = promedio_por_cliente(plan, estrato)
+    c = promedio_por_cliente(consumo, estrato)
+    columnas = ["kwh_mes", "kw_punta"]
+    resto = (consumo[columnas] - plan[columnas].reindex(consumo.index).fillna(0)).clip(lower=0)
+    resto = resto.mul(consumo.index.isin(list(en_riesgo)).astype(float), axis=0)
+    r = promedio_por_cliente(resto, estrato)
+    efectos = {"coach": efecto_coach, "prepago": efecto_prepago, "clientes": s["clientes"], "base": s["base"],
+               "ahorro_plan_por_cliente": {k: s[k] for k in columnas},
+               "consumo_por_cliente": {k: c[k] for k in columnas},
+               "consumo_restante_riesgo_alto_por_cliente": {k: r[k] for k in columnas}}
+    filas = []
+    for a in adopciones:
+        capas = {k: capas_acumuladas(a, efectos, k) for k in columnas}
+        for i, nombre in enumerate(VARIANTES):
+            fila = impacto(capas["kw_punta"][i], capas["kwh_mes"][i], s["clientes"], 1.0, meses)
+            fila.update({"adopcion": a, "variante": nombre, "hogares_que_adoptan": round(s["clientes"] * a)})
+            filas.append(fila)
+    return pd.DataFrame(filas)[["adopcion", "variante", "hogares_que_adoptan", "mw_evitados_punta", "gwh_ahorrados",
+                                "agua_m3", "piscinas_olimpicas"]], efectos
+
+
+def capas_acumuladas(adopcion: float, efectos: dict, columna: str) -> tuple[float, float, float]:
+    """Ahorro promedio por cliente (kWh/mes o kW en punta) de cada capa acumulada, para una adopción."""
+    plan = adopcion * efectos["ahorro_plan_por_cliente"][columna]
+    coach = efectos["coach"] * (efectos["consumo_por_cliente"][columna] - plan)
+    prepago = (adopcion * efectos["prepago"] * (1 - efectos["coach"])
+               * efectos["consumo_restante_riesgo_alto_por_cliente"][columna])
+    return plan, plan + coach, plan + coach + prepago
+
+
 def riesgo_tarifario(modelo, sig: pd.DataFrame, f: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Hogares en riesgo con cada alza: su P(mora) llega al doble de la mora promedio, o la factura
     nueva queda muy por encima de la más alta que han pagado a tiempo (señal de capacidad de pago).

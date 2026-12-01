@@ -32,9 +32,11 @@ UMBRAL_DUCHA_DIAS = 0.30         # fracción de días con pico en la mañana par
 UMBRAL_MOTOR_HORAS_SEMANA = 2.5  # horas de motor por semana para marcar lavado frecuente
 
 # --- Pago ------------------------------------------------------------------------------
-MORA_DIAS_UMBRAL = 15            # mora = más de 15 días de atraso. Decisión del equipo (1 dic): con cualquier atraso,
-                                 # la mora mide la costumbre de pagar unos días tarde; con 15 días, el modelo le gana
-                                 # a la regla simple en meses posteriores y en hogares nuevos. Se revisa con el foro.
+MORA_DIAS_UMBRAL = 15            # mora = más de 15 días de atraso. Decisión del equipo (1 dic), por lo que significa:
+                                 # pagar unos días tarde es costumbre común y barata; pasar de 15 días ya es atrasarse de
+                                 # verdad. Con esa definición el modelo sirve: el día de la emisión marca una parte chica
+                                 # de las facturas y ahí está buena parte de la mora (pago.argumento). Las cuatro
+                                 # definiciones se muestran como prueba de robustez. Se revisa con el foro (pregunta 1).
 UMBRALES_MORA_A_COMPARAR = (0, 15, 30, 60)   # el pipeline muestra prevalencia y desempeño con cada uno
 MESES_ENTRENAMIENTO = 12         # validación temporal: entrena con los primeros 12 periodos
 # Formato de EPM (diccionario de datos de la hackatón)
@@ -64,7 +66,10 @@ SENSIBILIDAD_PESOS = 0.20        # se mueven los pesos ±20 % para ver si cambia
 VALOR_KW_PUNTA_COP_MES = 20_000  # ⚠️ valor para EPM de 1 kW menos en punta, por mes
 UMBRAL_RIESGO_PRODUCTO = 0.25    # P(mora) desde la que el hogar es de riesgo alto. Decisión del equipo (1 dic): con mora
                                  # de más de 15 días, el modelo separa el cuarto de facturas de más riesgo y ese cuarto
-                                 # empieza cerca de 25 % (ver la calibración y los cortes que imprime el pipeline)
+                                 # empieza cerca de 25 % (ver la calibración y los cortes que imprime el pipeline).
+                                 # El modelo comprime los porcentajes hacia el medio: se leen como orden ("riesgo alto"),
+                                 # no como probabilidad literal. Al cliente nunca se le dice "probabilidad de X %".
+MESES_GRADUACION = 3             # meses seguidos bajo el corte para pasar de prepago y eficiencia a la ruta solar
 MAX_PRODUCTOS = 3
 # Matriz señal → producto, con los códigos del portafolio real. ⚠️ Propuesta: la valida José.
 # Política por grupo:
@@ -117,17 +122,50 @@ FACTIBILIDAD = {
 VALOR_MORA_EVITADA = 0.3             # parte de la factura en riesgo que vale para EPM ofrecer prepago
 
 # --- Prepago con crédito (ice/prepago.py) ⚠️ supuestos ---------------------------------
-# Baja del consumo al pasar a prepago: ~13 % en el experimento aleatorio de Ciudad del Cabo
-# (Jack y Smith, "Charging Ahead", NBER w22895). Lo usan el plan (ahorro del prepago) y la simulación.
-REDUCCION_PREPAGO = 0.13
+# Baja del consumo al pasar a prepago. Caso base: 0 % (no suponemos que cambie el hábito; así se prueba que el
+# crédito funciona solo). La evidencia va como escenario: ~13 % en el experimento aleatorio de Ciudad del Cabo
+# (Jack y Smith, NBER w22895; 14 % en la versión publicada, AEJ: Applied 2020). Allá el cambio fue obligatorio;
+# aquí sería voluntario, y quien lo elige puede ser distinto. Allá la empresa ganó más con los clientes de
+# historia de mora: los mismos a los que se les ofrece aquí.
+REDUCCION_PREPAGO = 0.0
+REDUCCION_PREPAGO_EVIDENCIA = 0.13
 RECARGA_SOBRE_META = 1.0         # cuánto recarga al empezar el mes, como fracción de su meta
 AHORRO_OBJETIVO = 0.05           # la meta del plan: su consumo típico menos este porcentaje
-FACTOR_EXCESO = 1.30             # lo que pasa del crédito se paga a tarifa × este factor: el de la CREG para
-                                 # estratos 1–3 (Resolución 101 120 de 2026) ⚠️ verificar que siga vigente
+FACTOR_EXCESO = 1.30             # lo que pasa del crédito se paga a tarifa × este factor. ⚠️ Supuesto nuestro, inspirado
+                                 # en el programa transitorio de incentivos de la CREG (Res. 101 120 de 2026, que cobra
+                                 # de más el consumo sobre la meta). Ese programa no es de prepago, su arranque se
+                                 # suspendió (Circular 326 de 2026) y se movió (Res. 101 126): verificar antes de citarlo
 CONDONACION_CREDITO = 0.5        # parte del crédito que se perdona si el mes siguiente cierra por debajo de la meta
-MESES_HISTORIA_META = 3          # la meta es la mediana de sus meses anteriores (como la CREG); pide al menos 3
+MESES_HISTORIA_META = 3          # la meta es la mediana de sus meses anteriores (como en el programa de la CREG); pide 3
 MIN_DIAS_MES = 25                # un mes con menos días medidos no se simula
 DIAS_ALERTA_SALDO = 3            # se le avisa por la app cuando el saldo le alcanza para estos días
+
+# --- Capa digital (ice/coach.py): propuestas fuera del catálogo ⚠️ -----------------------
+# Coach hídrico (AHORRO_INTELIGENTE): le llega a todos sin pedirlo (se puede salir), como los reportes de Opower.
+# En sus experimentos aleatorios (~600 mil hogares) el consumo bajó 2,0 % en promedio; 6,3 % en el decil que más
+# consume y 0,3 % en el que menos (Allcott 2011, J. Public Economics). Es el efecto que suponemos.
+EFECTO_COACH = 0.02
+COACH_DIA_ALERTA = 15            # la alerta de mitad de mes: proyecta el mes con lo consumido hasta este día
+COACH_TOLERANCIA = 0.10          # proyección hasta 10 % sobre la meta: amarillo; más: rojo
+PERCENTIL_EFICIENTES = 0.20      # "hogares eficientes parecidos": el 20 % que menos consume en su grupo (como Opower)
+MIN_HOGARES_GRUPO = 5            # un grupo (estrato) con menos hogares se compara con toda la muestra
+# Semáforo de embalses: volumen útil del sistema (lo publica XM a diario). ⚠️ Cortes nuestros, no oficiales.
+SEMAFORO_EMBALSE = {"verde": 0.60, "amarillo": 0.40}   # ≥ 60 % verde · 40–60 % amarillo · < 40 % rojo
+# Billetera energética (CONTROL_CONSUMO): el hogar fija un presupuesto en pesos y recibe alertas. Se le ofrece
+# al de riesgo de mora bajo y estrato medio (2 a 4). No suponemos ahorro: su valor es que un alza no llegue por
+# sorpresa. La evidencia de retroalimentación (alertas, visores) es de un dígito y muy dispersa.
+BILLETERA_ALERTAS = (0.5, 0.8, 1.0)
+BILLETERA_ESTRATOS = (2, 3, 4)
+ALZA_REFERENCIA = 0.20           # el alza con la que se le muestra cuánto subiría su factura
+
+# --- Plan Renueve: cuánto puede costar el cambio de equipos para pagarse con su ahorro ⚠️ -
+# EPM no puede financiar electrodomésticos en la factura: el Consejo de Estado tumbó el programa Somos (EPM lo
+# cerró el 26 may 2023) porque eso se sale de su objeto. Por eso aquí no se propone un crédito de EPM: se calcula
+# el monto que el ahorro paga solo, sin que la factura suba, para que lo financie un aliado, o EPM dentro del
+# servicio (la conexión a gas, por ejemplo). ⚠️ Verificar con EPM qué puede ir en la factura.
+RENUEVE_PRODUCTOS = ("EFICIENCIA", "EPM_A_TU_PUERTA")
+RENUEVE_CUOTAS = 36
+RENUEVE_TASA_MENSUAL = 0.015     # ⚠️ supuesto
 
 # --- El Niño ---------------------------------------------------------------------------
 ADOPCION = (0.05, 0.15, 0.30)    # escenarios: fracción de hogares que adopta el plan

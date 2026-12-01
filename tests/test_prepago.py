@@ -65,6 +65,14 @@ def test_mas_reduccion_menos_meses_sin_saldo():
     d = pd.concat([_diario([5, 5, 5, 5, 5.5, 6, 5.2], hogar=h) for h in ("H1", "H2")])
     base, precio = pd.Series({"H1": 50.0, "H2": 50.0}), pd.Series({"H1": 800.0, "H2": 800.0})
     sin = prepago.totales(prepago.simular(d, base, precio, reduccion=0.0))
-    con = prepago.totales(prepago.simular(d, base, precio, reduccion=config.REDUCCION_PREPAGO))
+    con = prepago.totales(prepago.simular(d, base, precio, reduccion=config.REDUCCION_PREPAGO_EVIDENCIA))
     assert con["pct_meses_sin_saldo"] <= sin["pct_meses_sin_saldo"]
     assert con["ahorro_kwh_por_hogar_mes"] > 0 == sin["ahorro_kwh_por_hogar_mes"]
+
+
+def test_caso_base_sin_baja_de_consumo():
+    """El caso base no supone que el prepago cambie el hábito: así se prueba que el crédito funciona solo.
+    La baja medida en Ciudad del Cabo va aparte, como escenario."""
+    assert config.REDUCCION_PREPAGO == 0.0 < config.REDUCCION_PREPAGO_EVIDENCIA
+    sim = prepago.simular(_diario([5, 5, 5, 5, 5, 5]), BASE, PRECIO)
+    assert (sim["ahorro_kwh"] == 0).all()

@@ -2,17 +2,19 @@
 
 El plan (propuesta del equipo, ajustada):
 1. Al empezar el mes, el hogar recarga su meta: la mediana de su consumo diario en sus meses anteriores
-   (como la meta de la CREG en la Resolución 101 120 de 2026) por los días del mes.
+   (como la meta del programa transitorio de la CREG, Res. 101 120 de 2026) por los días del mes.
 2. Cuando el saldo le alcanza para pocos días, se le avisa por la app.
 3. Si se queda sin saldo, recibe un crédito de energía para los días que faltan: hasta su meta menos el
    ahorro objetivo, y nunca menos que su consumo permanente (la nevera). El crédito se paga en las
    recargas siguientes; no es un regalo, para que no convenga recargar poco a propósito.
-4. Lo que pase del crédito se paga a la tarifa por un factor (el de la CREG para estratos 1 a 3).
+4. Lo que pase del crédito se paga a la tarifa por un factor (supuesto nuestro, inspirado en ese programa
+   de la CREG, que cobra de más el consumo sobre la meta).
 5. Si el mes siguiente cierra por debajo de la meta, se le perdona parte del crédito: el premio por ahorrar.
 6. La primera vez que se queda sin saldo, se le ofrece el diagnóstico de eficiencia (ver ice/portafolio.py).
 
-Lo que no se sabe y se supone (ice/config.py): cuánto baja el consumo con prepago (~13 % en el experimento
-de Ciudad del Cabo), cuánto recarga y la meta de ahorro. Los datos no traen prepago: es una simulación.
+Lo que no se sabe y se supone (ice/config.py): cuánto recarga, la meta de ahorro y cuánto baja el consumo
+con prepago. Caso base: no baja (así se prueba que el crédito funciona solo); la evidencia (~13 % en el
+experimento de Ciudad del Cabo) va como escenario. Los datos no traen prepago: es una simulación.
 """
 from __future__ import annotations
 

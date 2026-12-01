@@ -15,7 +15,8 @@ HOOK = RAIZ / ".claude" / "hooks" / "bloquear-datos-reales.py"
 def test_punta_a_punta(tablas, tmp_path):
     r = pipeline.correr_tablas(tablas, tmp_path, verbose=False)
     for archivo in ("tabla_ice.csv", "recomendaciones.csv", "nino_escenarios.csv", "riesgo_tarifario.csv",
-                    "usos_hogar.csv", "segmentos.csv", "resumen.json", "calidad.json"):
+                    "usos_hogar.csv", "segmentos.csv", "resumen.json", "calidad.json", "siguiente_paso.csv",
+                    "capas_digitales.csv", "coach_seguimiento.csv", "nino_variantes.csv", "supuestos_capas.csv"):
         assert (tmp_path / archivo).exists(), archivo
     resumen = json.loads((tmp_path / "resumen.json").read_text())
     assert resumen["usos_coherencia"]["componentes_negativos"] == 0
