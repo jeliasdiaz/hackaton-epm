@@ -157,6 +157,12 @@ def correr_tablas(tablas: dict[str, pd.DataFrame], salida: Path | str, semilla: 
                 "min": float(tabla_ice["ice"].min()), "max": float(tabla_ice["ice"].max()),
                 "kendall_tau_minimo_sensibilidad": round(tau_min, 3), "si_punta_pesara_20": si_punta},
         "portafolio": recomendaciones["nombre"].value_counts().to_dict(),
+        # De qué producto sale el ahorro del plan (parte del total de kWh y de kW en punta)
+        "ahorro_por_producto": (recomendaciones.groupby("nombre")[["kwh_mes", "kw_punta"]].sum()
+                                .pipe(lambda t: (t / t.sum().replace(0, 1)).round(3)).to_dict("index")),
+        "ahorro_por_hogar_que_adopta": {"kwh_mes": round(float(plan["kwh_mes"].mean()), 1),
+                                        "w_punta": round(float(plan["kw_punta"].mean() * 1000)),
+                                        "pct_de_su_consumo": round(float(plan["kwh_mes"].sum() / variables["kwh_mes"].sum()), 3)},
         "prepago": {**prepago.totales(sim_prepago), "umbral_riesgo": config.UMBRAL_RIESGO_PRODUCTO,
                     "supuestos": {"reduccion": config.REDUCCION_PREPAGO, "recarga_sobre_meta": config.RECARGA_SOBRE_META,
                                   "ahorro_objetivo": config.AHORRO_OBJETIVO, "factor_exceso": config.FACTOR_EXCESO,
@@ -292,6 +298,13 @@ def imprimir(r: dict, salida: Path) -> None:
     for clave, valor in r.get("estrato_diagnostico", {}).items():
         print(f"  {clave}: {valor}")
     print("Recomendaciones:", ", ".join(f"{k}: {v}" for k, v in r["portafolio"].items()))
+    if r.get("ahorro_por_producto"):
+        print("De dónde sale el ahorro del plan (kWh · kW en punta):", " · ".join(
+            f"{k.split(' (')[0]} {v['kwh_mes']:.0%} · {v['kw_punta']:.0%}" for k, v in
+            sorted(r["ahorro_por_producto"].items(), key=lambda x: -x[1]["kwh_mes"])))
+        a = r["ahorro_por_hogar_que_adopta"]
+        print(f"Por hogar, si adopta su plan: {a['kwh_mes']} kWh/mes ({a['pct_de_su_consumo']:.0%} de su consumo) y "
+              f"{a['w_punta']} W menos en la hora pico")
     pp = r["prepago"]
 
     def linea_prepago(x: dict) -> str:
