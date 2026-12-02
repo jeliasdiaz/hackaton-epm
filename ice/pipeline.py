@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from ice import (calidad, clima, coach, config, features, indice, nino, pago, perfiles, portafolio, prepago,
+from ice import (calidad, clima, coach, config, features, indice, nino, pago, perfiles, piloto, portafolio, prepago,
                  sintetico, usos)
 from ice.cargar import cargar
 
@@ -183,6 +183,7 @@ def correr_tablas(tablas: dict[str, pd.DataFrame], salida: Path | str, semilla: 
                  "consumo_por_cliente": efectos["consumo_por_cliente"],
                  "riesgo_tarifario": riesgo.to_dict("records")},
         "coach": coach.totales(seg_coach, capas),
+        "piloto": piloto.tamano(features.consumo_mensual(ami, temperatura), facturas, en_riesgo),
         "siguiente_paso": siguiente_paso["nombre"].value_counts().to_dict(),
         "segundos": round(time.perf_counter() - t0, 1),
     }
@@ -347,6 +348,18 @@ def imprimir(r: dict, salida: Path) -> None:
                       f"{al['rojo_avisa_a_tiempo'] or 0:.0%}")
         print(f"Hogares por encima de los eficientes parecidos: {c['pct_hogares_sobre_eficientes']:.0%} · "
               f"billetera energética: {c['billetera_elegibles']} hogares elegibles")
+    pl = r.get("piloto", {})
+    if pl.get("coach") or pl.get("prepago"):
+        print(f"\n== Piloto con grupo de control ({pl['meses']} meses, alfa {pl['alfa']:.0%}, potencia {pl['potencia']:.0%}) ==")
+        if pl.get("coach"):
+            c2 = pl["coach"]
+            n2, n5 = (f"{c2[k]:,}".replace(",", ".") for k in ("hogares_por_grupo_2pct", "hogares_por_grupo_5pct"))
+            print(f"Coach: el consumo de un hogar cambia ±{c2['sigma_cambio_trimestral']:.0%} de un trimestre a otro → para ver "
+                  f"un ahorro de 2 % hacen falta {n2} hogares por grupo; para 5 %, {n5}")
+        if pl.get("prepago"):
+            pp2 = pl["prepago"]
+            print(f"Prepago: mora de los hogares de riesgo alto {pp2['mora_base_riesgo_alto']:.0%} → para ver que baja a la "
+                  f"mitad hacen falta unos {pp2['hogares_por_grupo']} hogares por grupo ({pp2['facturas_por_grupo']} facturas)")
     n = r["nino"]
     print(f"\n== El Niño ({n['base']}; episodio de {config.MESES_EPISODIO} meses) ==")
     for e in n["escenarios"]:

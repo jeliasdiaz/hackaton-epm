@@ -252,6 +252,29 @@ Los 10 finalistas se califican de 1 a 5 (en pasos de 0,5) en cada criterio. El p
 - **Publicar el dashboard en internet con datos reales.**
 - **Usar el estrato para castigar.**
 
+## 14. Piloto para comprobar el ahorro
+
+El foro lo dijo: un piloto con grupo de control es un buen complemento para mostrar cómo se comprobaría el ahorro estimado. Con 22 hogares, el modelo de mora es débil con hogares que no ha visto, y los efectos del coach (2 %, Opower) y del prepago (~13 %, Ciudad del Cabo) vienen de otros países. El piloto los mide aquí.
+
+| | Coach hídrico | Prepago con crédito |
+|---|---|---|
+| **Quiénes** | Hogares con medidor inteligente | Hogares de riesgo alto que aceptan el prepago |
+| **Cómo se reparten** | Sorteo en dos grupos del mismo tamaño: uno recibe el coach y el otro no. Le llega a todos sin pedirlo, como los reportes de Opower; el que quiera se sale | Sorteo entre los que aceptan: unos empiezan ya, los otros 3 meses después (el grupo de control también lo recibe) |
+| **Cuánto dura** | 3 meses, contra sus 3 meses anteriores | 3 meses |
+| **Qué se mide** | kWh/mes, kWh en la hora pico y meses sobre el 110 % de la meta. Diferencia en diferencias: lo que cambia para todos (clima, tarifa, El Niño) se cancela | Parte de facturas con más de 15 días de atraso, días sin saldo y crédito usado |
+| **Cuántos hogares** | Los calcula `ice/piloto.py` con la variación trimestral de los propios hogares: para ver un 2 % y para ver un 5 % | Con la mora de los hogares de riesgo alto, para ver que baja a la mitad ⚠️ |
+| **Cuánto cuesta** | Casi nada: mensajes por la app y con la factura | Medidores con función prepago (Resolución MinEnergía 40386 de 2026, por revisar) |
+
+**Cómo se lee el resultado:**
+- **El coach funciona** si el grupo con coach baja más que el de control, con un intervalo de 95 % que no cruce cero.
+- **La alerta se comprueba de una vez:** sus aciertos se miden en vivo, no con datos históricos.
+- **El prepago funciona** si baja la mora sin que suban los días sin saldo.
+
+**Cuidados:**
+- A nadie se le corta la luz por estar en el piloto: el crédito cubre lo esencial.
+- Los datos se tratan como hoy, sin salir de EPM.
+- El grupo de control no pierde nada que tenga hoy.
+
 ## Fuentes
 
 - Página pública del reto y portal del participante: <https://hackatoninnovate-grupoepm.vercel.app>

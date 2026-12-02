@@ -168,3 +168,18 @@ def test_billetera_solo_riesgo_bajo_y_estrato_medio(salida):
     assert (p.reindex(elegibles) < config.UMBRAL_RIESGO_PRODUCTO).all()
     assert c.loc[elegibles, "billetera_texto"].str.len().gt(0).all()
     assert c["coach_texto"].str.len().gt(0).all()                 # el coach le llega a todos
+
+
+# --- Piloto con grupo de control ---------------------------------------------------------
+
+def test_tamano_de_muestra_del_piloto():
+    from ice import piloto
+    # Con un cambio trimestral de ±12 %, ver un 2 % pide unos 565 hogares por grupo (fórmula clásica)
+    assert 560 <= piloto.hogares_por_grupo(0.12, 0.02) <= 570
+    assert piloto.hogares_por_grupo(0.12, 0.05) < piloto.hogares_por_grupo(0.12, 0.02)   # efecto más grande, menos hogares
+    assert piloto.facturas_por_grupo(0.5, 0.5) < piloto.facturas_por_grupo(0.5, 0.2)
+
+
+def test_piloto_en_el_resumen(salida):
+    pl = json.loads((salida / "resumen.json").read_text())["piloto"]
+    assert pl["coach"]["hogares_por_grupo_2pct"] > pl["coach"]["hogares_por_grupo_5pct"] > 0

@@ -1,0 +1,15 @@
+# Nada de datos de EPM ni de resultados en la imagen (términos §13): solo código y datos sintéticos generados adentro
+data/
+salidas/
+privado/
+*.csv
+*.zip
+*.parquet
+*.xlsx
+# Lo que no hace falta para correr
+.git/
+.venv/
+.claude/
+**/__pycache__/
+.pytest_cache/
+.ipynb_checkpoints/

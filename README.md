@@ -56,6 +56,16 @@ uv run streamlit run app/tablero.py                 # abre salidas/real/ primero
 
 Si `portafolio.csv` no está junto a los datos, se toma de la carpeta de arriba (se publicó aparte del .zip).
 
+### Con Docker (un solo comando)
+
+```bash
+docker build -t embalse-en-casa .
+docker run --rm -p 8501:8501 embalse-en-casa              # genera los sintéticos, corre todo y abre http://localhost:8501
+docker run --rm embalse-en-casa uv run pytest -q          # las pruebas
+```
+
+La imagen no lleva datos de EPM: `.dockerignore` deja por fuera las carpetas de datos, de resultados y `privado/`.
+
 ### Levantar el tablero, paso a paso
 
 1. **Resultados primero.** El tablero no calcula nada: lee la carpeta que escribe el pipeline. Después de cualquier cambio de código o de datos, vuelve a correr `uv run python -m ice.pipeline --datos data/raw` (o `--datos data/sintetico`).
