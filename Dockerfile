@@ -8,7 +8,9 @@ FROM python:3.13-slim
 COPY --from=ghcr.io/astral-sh/uv:0.13.7 /uv /uvx /bin/
 
 WORKDIR /app
+# UV_NO_CACHE: la caché de uv no sirve dentro de la imagen y pesaba unos 700 MB
 ENV UV_LINK_MODE=copy \
+    UV_NO_CACHE=1 \
     UV_COMPILE_BYTECODE=1 \
     PYTHONUNBUFFERED=1
 

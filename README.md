@@ -66,6 +66,10 @@ docker run --rm embalse-en-casa uv run pytest -q          # las pruebas
 
 La imagen no lleva datos de EPM: `.dockerignore` deja por fuera las carpetas de datos, de resultados y `privado/`.
 
+- El primer build tarda unos 4 minutos y deja una imagen de unos 1,5 GB.
+- Si el puerto 8501 está ocupado, usa `-p 8502:8501` y abre <http://localhost:8502>. La terminal seguirá diciendo 8501, que es el puerto de adentro del contenedor.
+- En el contenedor se saltan 2 pruebas: las del hook que protege los datos mientras se trabaja con Claude, que no va en la imagen.
+
 ### Levantar el tablero, paso a paso
 
 1. **Resultados primero.** El tablero no calcula nada: lee la carpeta que escribe el pipeline. Después de cualquier cambio de código o de datos, vuelve a correr `uv run python -m ice.pipeline --datos data/raw` (o `--datos data/sintetico`).

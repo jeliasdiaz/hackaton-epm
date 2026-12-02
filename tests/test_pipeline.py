@@ -5,6 +5,7 @@ import sys
 from pathlib import Path
 
 import pandas as pd
+import pytest
 
 from ice import config, nino, pipeline
 
@@ -51,6 +52,12 @@ def _hook(payload: dict) -> int:
                           capture_output=True).returncode
 
 
+# El hook protege el entorno de trabajo con Claude; la imagen de Docker no lo lleva (.dockerignore).
+# Sin este salto, la prueba de bloqueo pasaría por accidente: Python sale con 2 si no encuentra el script.
+sin_hook = pytest.mark.skipif(not HOOK.exists(), reason="el hook de Claude no va en la imagen de Docker")
+
+
+@sin_hook
 def test_hook_bloquea_los_datos_reales():
     real = "data/" + "raw/consumo.csv"          # armado por partes para no disparar el hook al editar
     salida_real = "salidas/" + "real/tabla_ice.csv"
@@ -65,6 +72,7 @@ def test_hook_bloquea_los_datos_reales():
     assert _hook({"tool_name": "Bash", "tool_input": {"command": "cat Data/" + "Raw/x.csv"}}) == 2
 
 
+@sin_hook
 def test_hook_deja_pasar_lo_demas():
     assert _hook({"tool_name": "Read", "tool_input": {"file_path": "data/sintetico/ami.csv"}}) == 0
     assert _hook({"tool_name": "Read", "tool_input": {"file_path": "data/externos/temperatura_medellin.csv"}}) == 0
