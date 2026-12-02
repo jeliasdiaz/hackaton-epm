@@ -69,6 +69,7 @@ La imagen no lleva datos de EPM: `.dockerignore` deja por fuera las carpetas de 
 - El primer build tarda unos 4 minutos y deja una imagen de unos 1,5 GB.
 - Si el puerto 8501 está ocupado, usa `-p 8502:8501` y abre <http://localhost:8502>. La terminal seguirá diciendo 8501, que es el puerto de adentro del contenedor.
 - En el contenedor se saltan 2 pruebas: las del hook que protege los datos mientras se trabaja con Claude, que no va en la imagen.
+- Las cifras del contenedor salen de los datos sintéticos, así que no son las del pitch. Por ejemplo, los hogares sintéticos varían menos que los reales y el piloto pide menos hogares. Las cifras con los datos reales van en el reporte de los documentos adicionales.
 
 ### Levantar el tablero, paso a paso
 

@@ -342,10 +342,12 @@ def imprimir(r: dict, salida: Path) -> None:
                   f"{al['avisa_a_tiempo'] or 0:.0%} · falsas alarmas {al['falsas_alarmas'] or 0:.0%} · ganarían el "
                   f"premio el {al['pct_meses_con_premio']:.0%}")
             if al.get("rojo_acierto") is not None:
+                sobre = al["pct_meses_sobre_110"]
+                cuantos = (f"el {sobre:.0%} de los meses" if sobre >= 0.01
+                           else f"{round(sobre * al['meses'])} de {al['meses']} meses (muy pocos para juzgar el rojo)")
                 print(f"  Rojo (pasará del 110 % de su meta, donde la CREG cobra): acierta el {al['rojo_acierto']:.0%} "
-                      f"(decir siempre lo mismo: {al['rojo_acierto_sin_alerta']:.0%}) · pasan del 110 % el "
-                      f"{al['pct_meses_sobre_110']:.0%} de los meses · de esos, avisa a tiempo el "
-                      f"{al['rojo_avisa_a_tiempo'] or 0:.0%}")
+                      f"(decir siempre lo mismo: {al['rojo_acierto_sin_alerta']:.0%}) · pasan del 110 % {cuantos} · "
+                      f"de esos, avisa a tiempo el {al['rojo_avisa_a_tiempo'] or 0:.0%}")
         print(f"Hogares por encima de los eficientes parecidos: {c['pct_hogares_sobre_eficientes']:.0%} · "
               f"billetera energética: {c['billetera_elegibles']} hogares elegibles")
     pl = r.get("piloto", {})

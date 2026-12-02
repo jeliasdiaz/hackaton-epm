@@ -14,4 +14,7 @@ if [ "$DATOS" = "data/sintetico" ] && [ ! -f data/sintetico/ami.csv ]; then
     uv run python -m ice.sintetico
 fi
 uv run python -m ice.pipeline --datos "$DATOS"
-exec uv run streamlit run app/tablero.py --server.address 0.0.0.0 --server.port 8501 --server.headless true
+# browser.serverAddress: sin él, Streamlit le pregunta a un servicio externo la IP pública de la máquina y la
+# imprime en la terminal (no debe salir en un video ni en un log)
+exec uv run streamlit run app/tablero.py --server.address 0.0.0.0 --server.port 8501 --server.headless true \
+    --browser.serverAddress localhost
