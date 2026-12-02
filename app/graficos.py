@@ -1,11 +1,16 @@
-"""Gráficos del tablero (Plotly). Una sola paleta y las mismas reglas en todos:
+"""Gráficos del tablero (Plotly), sobre el plano oscuro del tablero (cianotipo). Una sola paleta y las
+mismas reglas en todos:
 
-- Identidad: colores categóricos en orden fijo (azul, naranja, aqua, amarillo), validados para
-  daltonismo. El hogar en foco va en naranja y la muestra en gris (énfasis, no arcoíris).
-- Magnitud: una sola tonalidad, de claro a oscuro. Signo (sube/baja): azul ↔ gris ↔ rojo.
-- Barras delgadas con punta redondeada, líneas de 2 px, grilla en línea fina y sólida.
+- Identidad: cuatro colores categóricos en orden fijo (azul, coral, verde agua, violeta), validados
+  para daltonismo sobre el fondo de tinta. Del quinto en adelante, "otros" en gris.
+- Énfasis: el hogar en foco va en ámbar (la acción) y la muestra en gris azulado (contexto).
+- Magnitud: una sola tonalidad (azul), de lo hondo a lo claro: más = más luz. Signo (sube/baja):
+  coral ↔ gris ↔ azul.
+- Semáforo (verde, amarillo, rojo) solo para estados, siempre con su palabra.
+- Barras delgadas con punta redondeada, líneas de 2 px, grilla fina; cada marca lleva un anillo del
+  color del fondo para separarse de las demás.
 - Un solo eje y por gráfico: dos medidas distintas van en dos gráficos, nunca en doble eje.
-- El texto va en tinta neutra; el color lo llevan las marcas.
+- El texto va en tiza y lápiz; el color lo llevan las marcas.
 """
 from __future__ import annotations
 
@@ -14,24 +19,26 @@ import pandas as pd
 import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 
-# --- Paleta (validada con el validador de daltonismo: azul/naranja/aqua pasan en todos los pares) --
-TINTA = "#191919"
-TINTA_2 = "#666666"
-GRILLA = "#e7e7e7"
-EJE = "#c2c2c2"
-FONDO = "#ffffff"
-FRANJA = "#f3f3f3"          # banda de la hora pico
-SERIE = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647"]
-TEXTO_SOBRE = ["#ffffff", "#ffffff", "#ffffff", "#0b0b0b", "#ffffff", "#ffffff", "#ffffff", "#ffffff"]
-GRIS = "#a9a9a9"            # contexto: la muestra frente al hogar en foco
-AZUL, FOCO = SERIE[0], SERIE[1]
-SECUENCIAL = ["#cce3fd", "#b6d5f8", "#9dc8f7", "#84b9f3", "#6aabf1", "#519ced", "#338ced",
-              "#257de0", "#2370cd", "#1b64be", "#1757ac", "#0f4a96", "#0e3d7e"]
+# --- Paleta (validada con scripts/validate_palette.js del skill dataviz, modo oscuro, fondo #042240) --
+TINTA = "#F2EDE1"           # texto: tiza
+TINTA_2 = "#A9BACE"         # texto secundario: lápiz
+GRILLA = "#0F406D"
+EJE = "#165489"
+FONDO = "rgba(0,0,0,0)"     # el gráfico se apoya en el plano, sin caja
+ANILLO = "#042240"          # el color del fondo: separa una marca de la otra
+SUPERFICIE = "#0B3660"      # etiquetas al pasar el cursor
+FRANJA = "#0B3660"          # banda de la hora pico
+SERIE = ["#4E98E6", "#E0784A", "#26AE9A", "#9C87EC"]
+TEXTO_SOBRE = [ANILLO] * len(SERIE)   # texto dentro de una barra de color
+GRIS = "#6E89A8"            # contexto: la muestra frente al hogar en foco; "otros"
+AZUL = SERIE[0]
+FOCO = "#FFB454"            # ámbar: el hogar en foco, la acción
+VERDE, AMARILLO, ROJO = "#4FD78F", "#F5B53D", "#F28579"   # semáforo: solo estados
+SECUENCIAL = ["#245E94", "#2E74B0", "#3C8BCB", "#55A2E2", "#79B8F0", "#A2CEF6", "#CDE5FB"]
 ESCALA_SEC = [[i / (len(SECUENCIAL) - 1), c] for i, c in enumerate(SECUENCIAL)]
-DIVERGENTE = [[0.0, "#0f4a96"], [0.17, "#257de0"], [0.34, "#84b9f3"], [0.5, "#efefef"],
-              [0.66, "#f6a3a3"], [0.83, "#ec4647"], [1.0, "#a8282a"]]
-SUBE, BAJA = "#ec4647", "#257de0"   # polaridad: más (rojo) / menos (azul)
-FUENTE = 'system-ui, -apple-system, "Segoe UI", sans-serif'
+DIVERGENTE = [[0.0, "#A2CEF6"], [0.25, "#3C8BCB"], [0.5, "#24476B"], [0.75, "#C4673C"], [1.0, "#F3B08F"]]
+SUBE, BAJA = SERIE[1], SERIE[0]   # polaridad: sube (coral) / baja (azul)
+FUENTE = '"Plus Jakarta Sans", system-ui, -apple-system, "Segoe UI", sans-serif'
 
 CORTO = {"s_base": "Permanente", "s_punta": "Hora pico", "s_nivel": "Nivel", "s_tendencia": "Tendencia",
          "s_pago": "Pago", "ice": "ICE"}
@@ -51,8 +58,8 @@ def _estilo(fig: go.Figure, alto: int, leyenda: bool = False) -> go.Figure:
         showlegend=leyenda,
         legend=dict(orientation="h", yanchor="bottom", y=1.01, x=0, xanchor="left",
                     font=dict(color=TINTA_2), title=None, bgcolor="rgba(0,0,0,0)"),
-        hoverlabel=dict(bgcolor=FONDO, bordercolor=EJE, font=dict(family=FUENTE, color=TINTA)),
-        barcornerradius=4, bargap=0.45,
+        hoverlabel=dict(bgcolor=SUPERFICIE, bordercolor=EJE, font=dict(family=FUENTE, color=TINTA)),
+        barcornerradius=4, bargap=0.45, colorway=SERIE,
     )
     ejes = dict(gridcolor=GRILLA, linecolor=EJE, showline=True, zeroline=False, ticks="", automargin=True,
                 tickfont=dict(color=TINTA_2), title_font=dict(color=TINTA_2, size=12))
@@ -118,13 +125,13 @@ def mapa_accion(h: pd.DataFrame, corte_ahorro: float, umbral_riesgo: float, foco
     fig = go.Figure()
     fig.add_scatter(x=h.loc[resto, "ahorro_kwh_mes"], y=h.loc[resto, "prob_mora"], mode="markers", name="Hogares",
                     customdata=datos[resto], hovertemplate=plantilla,
-                    marker=dict(size=12, color=AZUL, line=dict(color=FONDO, width=2)))
+                    marker=dict(size=12, color=AZUL, line=dict(color=ANILLO, width=2)))
     if foco in h.index:
         f = ~resto
         fig.add_scatter(x=h.loc[f, "ahorro_kwh_mes"], y=h.loc[f, "prob_mora"], mode="markers+text", name=f"Hogar {foco}",
                         text=[foco], textposition="top center", textfont=dict(color=TINTA, size=13),
                         customdata=datos[f], hovertemplate=plantilla,
-                        marker=dict(size=16, color=FOCO, line=dict(color=FONDO, width=2)))
+                        marker=dict(size=16, color=FOCO, line=dict(color=ANILLO, width=2)))
     linea = dict(color=TINTA_2, width=1)
     fig.add_vline(x=corte_ahorro, line=linea)
     fig.add_hline(y=umbral_riesgo, line=linea)
@@ -152,11 +159,11 @@ def puntos_ordenados(valores: pd.Series, corte: float, referencias: dict[str, fl
         m = mascara & (v.index != foco)
         if m.any():
             fig.add_scatter(x=v[m].values, y=v[m].index.astype(str), mode="markers", name=nombre,
-                            marker=dict(size=11, color=color, line=dict(color=FONDO, width=2)),
+                            marker=dict(size=11, color=color, line=dict(color=ANILLO, width=2)),
                             hovertemplate="<b>%{y}</b>: %{x" + (":.0%" if porcentaje else ":,.1f") + "}<extra></extra>")
     if foco in v.index:
         fig.add_scatter(x=[v[foco]], y=[str(foco)], mode="markers", name=f"Hogar {foco}",
-                        marker=dict(size=14, color=FOCO, line=dict(color=FONDO, width=2)),
+                        marker=dict(size=14, color=FOCO, line=dict(color=ANILLO, width=2)),
                         hovertemplate="<b>%{y}</b>: %{x" + (":.0%" if porcentaje else ":,.1f") + "}<extra></extra>")
     trazos = ["dot", "dash", "dashdot", "longdash"]
     lineas = [("Corte elegido", corte, dict(color=TINTA, width=1.5))]
@@ -183,7 +190,7 @@ def calibracion(filas: list[dict]) -> go.Figure:
                     hoverinfo="skip")
     fig.add_scatter(x=d["predicho"], y=d["observado"], mode="markers+text", name="Grupos de facturas",
                     text=[f"{n} fact." for n in d["facturas"]], textposition="middle right", textfont=dict(size=11, color=TINTA_2),
-                    marker=dict(size=12, color=AZUL, line=dict(color=FONDO, width=2)),
+                    marker=dict(size=12, color=AZUL, line=dict(color=ANILLO, width=2)),
                     customdata=np.column_stack([d["desde"], d["hasta"], d["facturas"]]),
                     hovertemplate="Dijo entre %{customdata[0]:.0%} y %{customdata[1]:.0%} (promedio %{x:.0%})"
                                   "<br>Cayeron en mora: %{y:.0%} de %{customdata[2]} facturas<extra></extra>")
@@ -213,7 +220,7 @@ def mes_prepago(kwh_dia: np.ndarray, fila: pd.Series, objetivo: float) -> go.Fig
     exceso = acumulado > disponible + 1e-9
     if exceso.any():
         fig.add_scatter(x=dias[exceso], y=acumulado[exceso], mode="markers", name="Exceso (tarifa × factor)",
-                        marker=dict(size=8, color=SUBE, line=dict(color=FONDO, width=2)),
+                        marker=dict(size=8, color=SUBE, line=dict(color=ANILLO, width=2)),
                         hovertemplate="Día %{x}: por encima de lo disponible<extra></extra>")
     for x, texto in ((fila.get("dia_alerta"), "Alerta por la app"), (dia, "Se acaba el saldo")):
         if pd.notna(x):
@@ -231,7 +238,7 @@ def mes_prepago(kwh_dia: np.ndarray, fila: pd.Series, objetivo: float) -> go.Fig
 def linea(x, y, titulo_x: str, titulo_y: str, marca_x: float | None = None, porcentaje_y: bool = False) -> go.Figure:
     """Una sola serie con puntos; marca_x resalta el valor elegido."""
     fig = go.Figure(go.Scatter(x=x, y=y, mode="lines+markers", line=dict(color=AZUL, width=2),
-                               marker=dict(size=8, color=AZUL, line=dict(color=FONDO, width=2)),
+                               marker=dict(size=8, color=AZUL, line=dict(color=ANILLO, width=2)),
                                hovertemplate="%{x:.0%}: %{y" + (":.0%" if porcentaje_y else ":,.1f") + "}<extra></extra>"))
     if marca_x is not None:
         fig.add_vline(x=marca_x, line=dict(color=TINTA_2, width=1, dash="dot"))
@@ -282,16 +289,16 @@ def barra_usos(fila: pd.Series) -> go.Figure:
         kwh = float(fila.get(f"{c}_kwh_mes", 0) or 0)
         p = kwh / total
         color = GRIS if c == "otros" else SERIE[i]
-        texto = TINTA if c == "otros" else TEXTO_SOBRE[i]
-        fig.add_bar(x=[p], y=[""], orientation="h", name=nombre, marker=dict(color=color, line=dict(color=FONDO, width=2)),
+        texto = ANILLO          # texto oscuro sobre cualquier relleno (contraste ≥ 4,4:1)
+        fig.add_bar(x=[p], y=[""], orientation="h", name=nombre, marker=dict(color=color, line=dict(color=ANILLO, width=2)),
                     text=[f"{p:.0%}" if p >= 0.08 else ""], textposition="inside", insidetextanchor="start",
                     textfont=dict(color=texto, size=12), customdata=[[kwh]],
                     hovertemplate=f"{nombre}: %{{x:.0%}} · %{{customdata[0]:.0f}} kWh/mes<extra></extra>")
     fig.update_layout(barmode="stack", bargap=0.35, barcornerradius=4)
     fig.update_xaxes(visible=False, range=[0, 1.0])
     fig.update_yaxes(visible=False)
-    fig = _estilo(fig, 104, leyenda=True)
-    fig.update_layout(legend=dict(traceorder="normal"), margin=dict(t=30, b=0))
+    fig = _estilo(fig, 132, leyenda=True)
+    fig.update_layout(legend=dict(traceorder="normal", font=dict(size=11)), margin=dict(t=64, b=0))
     return fig
 
 
@@ -319,7 +326,7 @@ def consumo_mensual(mensual: pd.DataFrame, foco: str) -> go.Figure:
     fig.add_scatter(x=muestra.index, y=muestra.values, mode="lines", name="Mediana de los hogares",
                     line=dict(color=GRIS, width=2), hovertemplate="%{x}: %{y:.1f} kWh/día<extra>Mediana</extra>")
     fig.add_scatter(x=hogar.index, y=hogar.values, mode="lines+markers", name=f"Hogar {foco}",
-                    line=dict(color=FOCO, width=2), marker=dict(size=7, line=dict(color=FONDO, width=2)),
+                    line=dict(color=FOCO, width=2), marker=dict(size=7, line=dict(color=ANILLO, width=2)),
                     hovertemplate="%{x}: %{y:.1f} kWh/día<extra>" + foco + "</extra>")
     fig.update_xaxes(title_text="Mes", showgrid=False, type="category", nticks=8)
     fig.update_yaxes(title_text="kWh por día (promedio del mes)", rangemode="tozero")
@@ -405,7 +412,7 @@ def dispersion(h: pd.DataFrame, x: str, y: str, titulo_x: str, titulo_y: str, fo
         fig.add_scatter(x=xs, y=m * xs + b, mode="lines", line=dict(color=GRIS, width=2), name="Tendencia", hoverinfo="skip")
     color = [FOCO if i == foco else AZUL for i in d.index]
     fig.add_scatter(x=d[x], y=d[y], mode="markers", name="Hogares", text=d.index.astype(str),
-                    marker=dict(size=11, color=color, line=dict(color=FONDO, width=2)),
+                    marker=dict(size=11, color=color, line=dict(color=ANILLO, width=2)),
                     hovertemplate="<b>%{text}</b><br>" + titulo_x + ": %{x:,.0f}<br>" + titulo_y + ": %{y:,.0f}<extra></extra>")
     fig.update_xaxes(title_text=titulo_x)
     fig.update_yaxes(title_text=titulo_y)
@@ -453,4 +460,79 @@ def auc_por_umbral(por_umbral: list[dict]) -> go.Figure | None:
     fig = _estilo(fig, 360, leyenda=True)
     fig.update_layout(bargap=0.35, bargroupgap=0.08, margin=dict(t=60))
     fig.update_layout(legend=dict(y=1.12))
+    return fig
+
+
+# --- El Niño por capas y capa digital ---------------------------------------------------------
+CAPAS = [SERIE[0], SERIE[2], SERIE[3]]   # plan (azul), coach (verde agua), prepago (violeta): orden fijo
+
+
+def capas_apiladas(nombres: list[str], valores: list[float], formato: str, sufijo: str, titulo: str) -> go.Figure:
+    """Una barra partida: cuánto suma cada capa a la cifra total, en el orden en que se acumulan."""
+    fig = go.Figure()
+    total = sum(v for v in valores if v) or 1.0
+    for i, (nombre, v) in enumerate(zip(nombres, valores)):
+        fig.add_bar(x=[v], y=[""], orientation="h", name=nombre,
+                    marker=dict(color=CAPAS[i % len(CAPAS)], line=dict(color=ANILLO, width=2)),
+                    text=[_es(v, formato) + sufijo if v / total >= 0.14 else ""], textposition="inside",
+                    insidetextanchor="middle", textfont=dict(color=ANILLO, size=12),
+                    hovertemplate=f"{nombre}: %{{x:{formato}}}{sufijo}<extra></extra>")
+    fig.update_layout(barmode="stack", bargap=0.25)
+    fig.update_xaxes(title_text=titulo, rangemode="tozero", showgrid=True)
+    fig.update_yaxes(visible=False)
+    fig = _estilo(fig, 168, leyenda=True)
+    fig.update_layout(legend=dict(traceorder="normal"), margin=dict(t=40))
+    return fig
+
+
+def vecinos(capas: pd.DataFrame, foco: str | None = None) -> go.Figure:
+    """Cada hogar frente a sus parecidos, como en los reportes de Opower: el tramo va desde los eficientes
+    (el 20 % que menos consume en su grupo) hasta su consumo; la raya es la mediana del grupo."""
+    d = capas[["coach_kwh_mes", "coach_mediana_parecidos", "coach_eficientes"]].dropna().sort_values("coach_kwh_mes")
+    ids = d.index.astype(str).tolist()
+    fig = go.Figure()
+    xs, ys = [], []
+    for i, fila in d.iterrows():
+        xs += [fila["coach_eficientes"], fila["coach_kwh_mes"], None]
+        ys += [str(i), str(i), None]
+    fig.add_scatter(x=xs, y=ys, mode="lines", line=dict(color=EJE, width=2), hoverinfo="skip", showlegend=False)
+    fig.add_scatter(x=d["coach_eficientes"], y=ids, mode="markers", name="Eficientes parecidos (el 20 % que menos consume)",
+                    marker=dict(symbol="line-ns", size=14, color=TINTA, line=dict(width=2, color=TINTA)),
+                    hovertemplate="%{y}: eficientes parecidos %{x:,.0f} kWh/mes<extra></extra>")
+    fig.add_scatter(x=d["coach_mediana_parecidos"], y=ids, mode="markers", name="Mediana de los parecidos",
+                    marker=dict(symbol="line-ns", size=14, color=TINTA_2, line=dict(width=1.5, color=TINTA_2)),
+                    hovertemplate="%{y}: mediana de los parecidos %{x:,.0f} kWh/mes<extra></extra>")
+    resto = d.index != foco
+    fig.add_scatter(x=d.loc[resto, "coach_kwh_mes"], y=d.index[resto].astype(str), mode="markers", name="Hogares",
+                    marker=dict(size=11, color=AZUL, line=dict(color=ANILLO, width=2)),
+                    hovertemplate="<b>%{y}</b>: %{x:,.0f} kWh/mes<extra></extra>")
+    if foco in d.index:
+        fig.add_scatter(x=[d.loc[foco, "coach_kwh_mes"]], y=[str(foco)], mode="markers", name=f"Hogar {foco}",
+                        marker=dict(size=14, color=FOCO, line=dict(color=ANILLO, width=2)),
+                        hovertemplate="<b>%{y}</b>: %{x:,.0f} kWh/mes<extra></extra>")
+    fig.update_xaxes(title_text="Consumo (kWh/mes)", rangemode="tozero")
+    fig.update_yaxes(showgrid=False, type="category", categoryorder="array", categoryarray=ids, tickfont=dict(size=11))
+    fig = _estilo(fig, 20 * len(d) + 150, leyenda=True)
+    fig.update_layout(margin=dict(t=70))
+    return fig
+
+
+SEMAFORO = {"verde": ("Va dentro de su meta", VERDE), "amarillo": ("Cerca de pasarse", AMARILLO),
+            "rojo": ("Se va a pasar", ROJO)}
+
+
+def semaforo_meses(seg: pd.DataFrame) -> go.Figure:
+    """Cómo iban los hogares el día de la alerta de cada mes: dentro de su meta, cerca o pasándose."""
+    t = (seg.groupby(["mes", "color"]).size().unstack(fill_value=0)
+         .reindex(columns=list(SEMAFORO), fill_value=0))
+    t = t.div(t.sum(axis=1).replace(0, np.nan), axis=0).fillna(0)
+    fig = go.Figure()
+    for c, (nombre, color) in SEMAFORO.items():
+        fig.add_bar(x=t.index.astype(str), y=t[c], name=nombre, marker=dict(color=color, line=dict(color=ANILLO, width=1)),
+                    hovertemplate="%{x}: %{y:.0%} de los hogares<extra>" + nombre + "</extra>")
+    fig.update_layout(barmode="stack", bargap=0.3)
+    fig.update_xaxes(type="category", showgrid=False, nticks=12)
+    fig.update_yaxes(title_text="Hogares el día de la alerta", tickformat=".0%", range=[0, 1])
+    fig = _estilo(fig, 300, leyenda=True)
+    fig.update_layout(legend=dict(traceorder="normal"))
     return fig

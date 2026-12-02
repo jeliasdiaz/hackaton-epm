@@ -6,6 +6,39 @@ headless = true
 [browser]
 gatherUsageStats = false
 
+[client]
+toolbarMode = "minimal"              # sin "Deploy" ni menús de desarrollo
+
+# Cianotipo: el fondo es el agua del embalse (tinta), el texto es tiza y el ámbar es la acción.
+# Los mismos valores están en app/estilo.py (CSS) y app/graficos.py (Plotly).
 [theme]
-base = "light"
-primaryColor = "#257de0"
+base = "dark"
+primaryColor = "#FFB454"             # ámbar: la acción (lo que se decide o se ofrece)
+backgroundColor = "#042240"          # tinta: el plano
+secondaryBackgroundColor = "#0B3660" # superficie: controles y tablas
+textColor = "#F2EDE1"                # tiza
+linkColor = "#59A6F4"
+borderColor = "#165489"
+dataframeBorderColor = "#165489"
+dataframeHeaderBackgroundColor = "#0B3660"
+showWidgetBorder = true
+baseRadius = "0.75rem"
+buttonRadius = "0.75rem"
+blueColor = "#59A6F4"
+greenColor = "#4FD78F"
+yellowColor = "#F5B53D"
+orangeColor = "#FFB454"
+redColor = "#F28579"
+violetColor = "#9C87EC"
+grayColor = "#A9BACE"
+font = "Plus Jakarta Sans:https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+headingFont = "Space Grotesk:https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&display=swap"
+codeFont = "JetBrains Mono:https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&display=swap"
+headingFontWeights = 600
+metricValueFontWeight = 500
+chartCategoricalColors = ["#4E98E6", "#E0784A", "#26AE9A", "#9C87EC"]
+chartSequentialColors = ["#245E94", "#2E74B0", "#3C8BCB", "#55A2E2", "#79B8F0", "#A2CEF6", "#CDE5FB"]
+
+[theme.sidebar]
+backgroundColor = "#031B34"
+secondaryBackgroundColor = "#0B3660"

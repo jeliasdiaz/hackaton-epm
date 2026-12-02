@@ -137,6 +137,6 @@ No preguntar qué son los "usos" (lo define la página), cuánto dura el pitch, 
 - [ ] Repo sin datos: `git log --all --stat` sin CSV, ZIP ni salidas
 - [ ] README con "Uso de IA" al día
 - [x] Notebook de punta a punta (sobre los sintéticos; con los reales no se sube)
-- [ ] Tabla del ICE, fichas y reporte de El Niño (documentos adicionales)
+- [ ] Tabla del ICE, fichas y reporte de El Niño (documentos adicionales): `uv run python -m app.reporte --resultados` con la carpeta real, y guardar como PDF
 - [ ] Nombre y descripción de la solución
 - [ ] Entregado antes de las 9:15

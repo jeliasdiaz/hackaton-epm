@@ -18,6 +18,8 @@ REQUERIDO = "tabla_ice.csv"
 # Los generan versiones recientes del pipeline; si faltan, el tablero lo avisa y sigue.
 OPCIONALES = ("perfil_horario.csv", "consumo_mensual.csv", "mapa_hora_mes.csv", "pago_explicacion.csv",
               "consumo_diario.csv", "precio_kwh.csv")
+# Capa digital, ruta de graduación y El Niño por capas: si faltan, cada vista lo avisa por su cuenta.
+NUEVOS = ("siguiente_paso.csv", "capas_digitales.csv", "coach_seguimiento.csv", "nino_variantes.csv")
 
 
 def carpetas() -> list[Path]:
@@ -57,6 +59,10 @@ class Resultados:
     senales: pd.DataFrame | None = None       # todas las señales de cada hogar, con su ahorro estimado
     diario: pd.DataFrame | None = None        # kWh por hogar y día: el tablero vuelve a simular el prepago
     precio: pd.Series | None = None           # $ por kWh de cada hogar (precio marginal)
+    siguiente: pd.DataFrame | None = None     # riesgo alto: el producto solar que le tocaría cuando baje su riesgo
+    capas: pd.DataFrame | None = None         # coach hídrico y billetera energética, por hogar
+    seguimiento: pd.DataFrame | None = None   # coach: cómo iba cada hogar a mitad de cada mes
+    variantes: pd.DataFrame | None = None     # El Niño por capas acumuladas
     faltan: list[str] = field(default_factory=list)
 
 
@@ -118,6 +124,10 @@ def cargar(carpeta: Path | str) -> Resultados:
     )
     precio = _csv(c, "precio_kwh.csv", index_col=0)
     r.precio = precio.iloc[:, 0] if precio is not None else None
+    r.siguiente = _csv(c, "siguiente_paso.csv", index_col="id_hogar")
+    r.capas = _csv(c, "capas_digitales.csv", index_col="id_hogar")
+    r.seguimiento = _csv(c, "coach_seguimiento.csv")
+    r.variantes = _csv(c, "nino_variantes.csv")
     r.faltan = [n for n in OPCIONALES if not (c / n).exists()]
     return r
 
@@ -125,10 +135,12 @@ def cargar(carpeta: Path | str) -> Resultados:
 # --- Mapa de acción ---------------------------------------------------------------------
 CUADRANTES = {
     # (ahorro alto, riesgo alto): (nombre, qué hacer)
-    (True, True): ("Ahorro que protege", "Eficiencia primero: bajar la factura es lo que más le baja el riesgo de mora."),
-    (True, False): ("Ofrecer ahorro", "Diagnóstico, solar o corrimiento de la punta: hay kWh para ganar y paga bien."),
-    (False, True): ("Acompañar el pago", "Prepago, acuerdos de pago y alertas por la app antes del vencimiento."),
-    (False, False): ("Mantener", "Mensajes de hora pico por la app; poca palanca individual."),
+    (True, True): ("Ahorro que protege", "Prepago con crédito y eficiencia: el prepago evita que la factura se "
+                                         "venza y la eficiencia le baja el monto."),
+    (True, False): ("Ofrecer ahorro", "Diagnóstico, solar o solar comunitaria: hay kWh para ganar y paga bien."),
+    (False, True): ("Acompañar el pago", "Prepago con crédito, acuerdos de pago y alertas por la app antes del "
+                                         "vencimiento."),
+    (False, False): ("Mantener", "Coach hídrico por la app: semáforo de embalses y alerta a mitad de mes."),
 }
 
 

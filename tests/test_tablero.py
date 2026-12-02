@@ -84,7 +84,7 @@ def test_tablero_sin_errores(salida, monkeypatch):
     monkeypatch.setenv("ICE_RESULTADOS", str(salida))
     at = AppTest.from_file(TABLERO, default_timeout=120).run()
     assert not at.exception, at.exception
-    assert len(at.tabs) == 8
+    assert len(at.tabs) == 9
     # cambiar de hogar y de alza no rompe nada
     foco = at.selectbox(key="foco")
     foco.select_index(len(foco.options) - 1).run()
@@ -102,3 +102,13 @@ def test_desglose_reproduce_la_probabilidad(salida):
     assert (e["prob_mora"] - p.reindex(e.index)).abs().max() < 1e-9
     aportes = e[[c for c in e.columns if c.startswith("aporte_")]].sum(axis=1)
     assert (e["intercepto"] + aportes - e["z"]).abs().max() < 1e-9
+
+
+def test_reporte_para_documentos_adicionales(salida):
+    """El reporte imprimible trae las cinco partes y no le habla de probabilidad a nadie en las fichas."""
+    from app import reporte
+    html = reporte.generar(salida).read_text(encoding="utf-8")
+    for parte in ("Tabla del ICE", "Estrategia ante El Niño", "más de 15 días", "Fichas por hogar", "Supuestos"):
+        assert parte in html, parte
+    fichas = html.split("Fichas por hogar")[1].split("5. Supuestos")[0]
+    assert "robabilidad" not in fichas

@@ -62,6 +62,8 @@ Si `portafolio.csv` no está junto a los datos, se toma de la carpeta de arriba 
 4. **Para grabar el video,** abre directo una pestaña con `?pestana=` en la dirección. Por ejemplo, <http://localhost:8501/?pestana=El%20Niño>.
 5. **Para apagarlo,** `Ctrl+C` en la terminal.
 
+Para los **documentos adicionales** de la entrega: `uv run python -m app.reporte --resultados salidas/real` escribe `reporte.html` en esa carpeta (tabla del ICE, El Niño por capas, argumento de la mora, una ficha por hogar y supuestos). Se abre en el navegador y se guarda como PDF con Ctrl+P. No se sube al repositorio.
+
 Corre solo en tu máquina y sin telemetría. Con datos reales no se publica. El video es público, así que de los datos reales se muestran solo agregados; la ficha de un hogar, mejor con uno sintético.
 
 ## El tablero
