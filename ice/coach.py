@@ -86,7 +86,19 @@ def acierto_alerta(seg: pd.DataFrame) -> dict:
             "pct_meses_con_premio": round(float(seg["gana_premio"].astype(bool).mean()), 3),
             "avisa_a_tiempo": round(float(dice[paso].mean()), 3) if paso.any() else None,
             "falsas_alarmas": round(float((~paso[dice]).mean()), 3) if dice.any() else None,
-            "colores": {c: round(float((seg["color"] == c).mean()), 3) for c in ("verde", "amarillo", "rojo")}}
+            "colores": {c: round(float((seg["color"] == c).mean()), 3) for c in ("verde", "amarillo", "rojo")},
+            **_acierto_rojo(seg)}
+
+
+def _acierto_rojo(seg: pd.DataFrame) -> dict:
+    """La prueba más exigente: ¿el rojo de mitad de mes anticipa que el mes pasará del 110 % de la meta, donde el
+    programa de la CREG empieza a cobrar? Con su base: acertar diciendo siempre lo mismo."""
+    limite = seg["meta_kwh"] * (1 + config.COACH_TOLERANCIA)
+    dice, paso = seg["color"] == "rojo", seg["kwh_mes"] > limite
+    base = max(float(paso.mean()), 1 - float(paso.mean()))
+    return {"rojo_acierto": round(float((dice == paso).mean()), 3), "rojo_acierto_sin_alerta": round(base, 3),
+            "pct_meses_sobre_110": round(float(paso.mean()), 3),
+            "rojo_avisa_a_tiempo": round(float(dice[paso].mean()), 3) if paso.any() else None}
 
 
 def vecinos(v: pd.DataFrame, estrato: pd.Series) -> pd.DataFrame:

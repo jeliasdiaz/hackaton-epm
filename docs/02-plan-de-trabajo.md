@@ -47,11 +47,12 @@ No basta con "atrapamos la mitad": marcando la mitad de las facturas al azar tam
 - **Revisión:** no hay herramienta preferida. Lo importante es que se pueda ejecutar con instrucciones claras en el README; Docker ayuda.
 - **Piloto con grupo de control:** suma como complemento.
 
-**Pendientes:**
-1. **Peso de la hora pico en el ICE.** Propuesta revisada: dejarlo como está y explicarlo. El ICE mide la oportunidad de ahorrar energía; los MW en punta se cuentan aparte en El Niño. Además, mostrar cuánto cambia el orden si la punta pesara más.
-2. **Alinear con la CREG (Circular 348 de 2026).** La meta es la misma (mediana de los consumos promedio diarios). La CREG no cobra hasta el 110 % y reconoce ahorro por debajo del 90 %. Hay que decidir si el premio del prepago y del coach pasa del 95 % al 90 % para citarla tal cual.
-3. **Modo claro del tablero:** si se agrega o no. El reporte PDF ya es claro.
-4. **Perfiles:** siguen inestables; no se usan para decidir.
+**Decidido también el 2 de diciembre:**
+- **Peso de la hora pico en el ICE:** se deja como está y se explica. El ICE mide la oportunidad de ahorrar energía; los MW en punta se cuentan aparte en El Niño. El pipeline imprime cuánto cambiaría el orden si la punta pesara 20 %.
+- **Premio al 90 %**, como el programa de la CREG (Circular 348 de 2026): misma meta (mediana de los consumos promedio diarios), ahorro reconocido por debajo del 90 % y rojo del semáforo desde el 110 %, donde la CREG empieza a cobrar.
+- **Modo claro:** por ahora no.
+
+**Pendiente:** perfiles. Siguen inestables y no se usan para decidir.
 
 ## Fechas que mandan (portal)
 

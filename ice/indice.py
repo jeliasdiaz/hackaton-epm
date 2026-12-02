@@ -81,6 +81,19 @@ def sensibilidad(sub: pd.DataFrame, pesos: pd.Series, delta: float = config.SENS
     return tabla, float(tabla["kendall_tau"].min())
 
 
+def con_peso(sub: pd.DataFrame, pesos: pd.Series, subindice: str = "s_punta", peso: float = 0.20) -> dict:
+    """¿Y si un subíndice pesara `peso`? Los demás se reparten el resto en la misma proporción. Devuelve cuánto
+    cambia el orden de los hogares (tau de Kendall: 1 = igual) y el hogar que más puestos se mueve."""
+    w = pesos.drop(subindice)
+    w = w / w.sum() * (1 - peso)
+    w[subindice] = peso
+    base, nuevo = calcular(sub, pesos), calcular(sub, w[pesos.index])
+    puestos = (base.rank(ascending=False) - nuevo.rank(ascending=False)).abs()
+    return {"subindice": subindice, "peso_hoy": round(float(pesos[subindice]), 3), "peso_probado": peso,
+            "kendall_tau": round(float(kendalltau(base, nuevo).statistic), 3),
+            "max_puestos": int(puestos.max()), "hogares_que_se_mueven_mas_de_2": int((puestos > 2).sum())}
+
+
 def tabla_ice(sub: pd.DataFrame, pesos: pd.Series, segmentos: pd.DataFrame) -> pd.DataFrame:
     """Entregable 2 del reto: ICE, subíndices y segmento por hogar."""
     t = sub.assign(ice=calcular(sub, pesos).round(1)).join(segmentos[["segmento"]])

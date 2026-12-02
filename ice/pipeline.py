@@ -82,6 +82,7 @@ def correr_tablas(tablas: dict[str, pd.DataFrame], salida: Path | str, semilla: 
     pesos = indice.pesos_por_impacto(variables)
     tabla_ice = indice.tabla_ice(sub, pesos, segmentos)
     sensibilidad, tau_min = indice.sensibilidad(sub, pesos)
+    si_punta = indice.con_peso(sub, pesos, "s_punta", 0.20)     # ¿y si la hora pico pesara 20 %?
 
     # 4. Portafolio
     estrato = portafolio.estrato_hogar(tablas)
@@ -154,7 +155,7 @@ def correr_tablas(tablas: dict[str, pd.DataFrame], salida: Path | str, semilla: 
         "pago": met_pago,
         "ice": {"pesos": pesos.to_dict(), "mediana": round(float(tabla_ice["ice"].median()), 1),
                 "min": float(tabla_ice["ice"].min()), "max": float(tabla_ice["ice"].max()),
-                "kendall_tau_minimo_sensibilidad": round(tau_min, 3)},
+                "kendall_tau_minimo_sensibilidad": round(tau_min, 3), "si_punta_pesara_20": si_punta},
         "portafolio": recomendaciones["nombre"].value_counts().to_dict(),
         "prepago": {**prepago.totales(sim_prepago), "umbral_riesgo": config.UMBRAL_RIESGO_PRODUCTO,
                     "supuestos": {"reduccion": config.REDUCCION_PREPAGO, "recarga_sobre_meta": config.RECARGA_SOBRE_META,
@@ -281,6 +282,11 @@ def imprimir(r: dict, salida: Path) -> None:
     print("Pesos:", ", ".join(f"{indice.NOMBRES[k]} {v:.0%}" for k, v in i["pesos"].items()))
     print(f"ICE: min {i['min']} · mediana {i['mediana']} · max {i['max']} · "
           f"tau mínimo con pesos ±{config.SENSIBILIDAD_PESOS:.0%}: {i['kendall_tau_minimo_sensibilidad']}")
+    if i.get("si_punta_pesara_20"):
+        sp = i["si_punta_pesara_20"]
+        print(f"Si la hora pico pesara {sp['peso_probado']:.0%} (hoy {sp['peso_hoy']:.0%}): tau {sp['kendall_tau']} · el "
+              f"hogar que más se mueve cambia {sp['max_puestos']} puestos · {sp['hogares_que_se_mueven_mas_de_2']} "
+              f"hogares se mueven más de 2 puestos")
     print("\n== Portafolio ==")
     print("Estrato (deducido del subsidio o la contribución):", ", ".join(f"{k}: {v}" for k, v in r["estrato"].items()))
     for clave, valor in r.get("estrato_diagnostico", {}).items():
@@ -321,6 +327,11 @@ def imprimir(r: dict, salida: Path) -> None:
                   f"pasan de su consumo de siempre el {al['pct_meses_que_se_pasan']:.0%} · de esos, avisa a tiempo el "
                   f"{al['avisa_a_tiempo'] or 0:.0%} · falsas alarmas {al['falsas_alarmas'] or 0:.0%} · ganarían el "
                   f"premio el {al['pct_meses_con_premio']:.0%}")
+            if al.get("rojo_acierto") is not None:
+                print(f"  Rojo (pasará del 110 % de su meta, donde la CREG cobra): acierta el {al['rojo_acierto']:.0%} "
+                      f"(decir siempre lo mismo: {al['rojo_acierto_sin_alerta']:.0%}) · pasan del 110 % el "
+                      f"{al['pct_meses_sobre_110']:.0%} de los meses · de esos, avisa a tiempo el "
+                      f"{al['rojo_avisa_a_tiempo'] or 0:.0%}")
         print(f"Hogares por encima de los eficientes parecidos: {c['pct_hogares_sobre_eficientes']:.0%} · "
               f"billetera energética: {c['billetera_elegibles']} hogares elegibles")
     n = r["nino"]

@@ -130,13 +130,16 @@ VALOR_MORA_EVITADA = 0.3             # parte de la factura en riesgo que vale pa
 REDUCCION_PREPAGO = 0.0
 REDUCCION_PREPAGO_EVIDENCIA = 0.13
 RECARGA_SOBRE_META = 1.0         # cuánto recarga al empezar el mes, como fracción de su meta
-AHORRO_OBJETIVO = 0.05           # la meta del plan: su consumo típico menos este porcentaje
+AHORRO_OBJETIVO = 0.10           # premio si cierra por debajo del 90 % de su meta, como el programa de la CREG, que
+                                 # reconoce ahorro por debajo del 90 % de la meta (Circular CREG 348 de 2026, que
+                                 # desarrolla la Res. 101 120). El crédito llega hasta ese 90 % (nunca menos que la nevera)
 FACTOR_EXCESO = 1.30             # lo que pasa del crédito se paga a tarifa × este factor. ⚠️ Supuesto nuestro, inspirado
                                  # en el programa transitorio de incentivos de la CREG (Res. 101 120 de 2026, que cobra
                                  # de más el consumo sobre la meta). Ese programa no es de prepago, su arranque se
                                  # suspendió (Circular 326 de 2026) y se movió (Res. 101 126): verificar antes de citarlo
 CONDONACION_CREDITO = 0.5        # parte del crédito que se perdona si el mes siguiente cierra por debajo de la meta
-MESES_HISTORIA_META = 3          # la meta es la mediana de sus meses anteriores (como en el programa de la CREG); pide 3
+MESES_HISTORIA_META = 3          # la meta es la mediana de sus consumos promedio diarios de los meses anteriores, como en
+                                 # el programa de la CREG (que usa los 12 meses anteriores); aquí pide al menos 3
 MIN_DIAS_MES = 25                # un mes con menos días medidos no se simula
 DIAS_ALERTA_SALDO = 3            # se le avisa por la app cuando el saldo le alcanza para estos días
 
@@ -146,7 +149,8 @@ DIAS_ALERTA_SALDO = 3            # se le avisa por la app cuando el saldo le alc
 # consume y 0,3 % en el que menos (Allcott 2011, J. Public Economics). Es el efecto que suponemos.
 EFECTO_COACH = 0.02
 COACH_DIA_ALERTA = 15            # la alerta de mitad de mes: proyecta el mes con lo consumido hasta este día
-COACH_TOLERANCIA = 0.10          # proyección hasta 10 % sobre la meta: amarillo; más: rojo
+COACH_TOLERANCIA = 0.10          # proyección hasta 10 % sobre la meta: amarillo; más: rojo. Es la banda del programa de
+                                 # la CREG: hasta 110 % de la meta no hay cobro adicional (Circular CREG 348 de 2026)
 PERCENTIL_EFICIENTES = 0.20      # "hogares eficientes parecidos": el 20 % que menos consume en su grupo (como Opower)
 MIN_HOGARES_GRUPO = 5            # un grupo (estrato) con menos hogares se compara con toda la muestra
 # Semáforo de embalses: volumen útil del sistema (lo publica XM a diario). ⚠️ Cortes nuestros, no oficiales.
