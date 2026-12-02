@@ -1,4 +1,6 @@
-# ICE · Índice de Comportamiento Energético del hogar
+# Embalse en casa · ICE, Índice de Comportamiento Energético del hogar
+
+Cada kilovatio que ahorra un hogar es agua que se queda en el embalse.
 
 Solución para el reto **"Inteligencia energética del hogar"** de la Hackatón Innóvate Grupo EPM 2026.
 

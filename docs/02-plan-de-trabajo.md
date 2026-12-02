@@ -31,11 +31,27 @@ Cronograma, reparto y preguntas para la organización. Se actualiza a medida que
 
 No basta con "atrapamos la mitad": marcando la mitad de las facturas al azar también se atraparía la mitad.
 
-**Decisiones pendientes:**
-1. **Política del portafolio** (`config.PRODUCTO_POR_SENAL`) y propuestas nuevas. Las valida José.
-2. **Peso de la hora pico en el ICE** (5 %): es la palanca de El Niño.
-3. **CREG 101 120 de 2026.** Su arranque se suspendió (Circular 326) y se movió (Res. 101 126). Se cita como inspiración del factor 1,30, que es un supuesto nuestro. Antes del video, verificar si está en operación.
-4. **Perfiles:** siguen inestables con los datos reales; no se usan para decidir.
+**Decidido el 2 de diciembre:**
+- **Nombre:** Embalse en casa.
+- **Pitch:** las propuestas van como una sola mecánica (meta, alerta y premio) en tres intensidades: coach para todos, billetera para quien la pide y prepago con crédito para el riesgo alto. El Plan Renueve va como una frase.
+- **Video:** la ficha que se muestra es la de un hogar sintético.
+
+**Lo que respondió el foro (2 de diciembre, respuestas públicas):**
+- **Definición de mora y facturas "Cancelada":** quedan a criterio de cada equipo, con los supuestos documentados.
+- **Fichas por hogar:** se pueden mostrar en el repo y en el video con los códigos H01–H22. No se pueden publicar los archivos ni extractos: ni CSV ni tablas de lecturas horarias o de facturas.
+- **Notificaciones, estrato, ubicación y tipo de vivienda:** no se entregan. Cualquier supuesto sobre ellos va explícito.
+- **Parámetros de EPM o la CREG:** se pueden usar citando la fuente (entidad, documento, enlace y fecha). El reto no fija valores de crédito ni de recargo.
+- **Impacto ante El Niño:** sirve punta, energía o clientes en riesgo, bien justificado y con el escalamiento explícito.
+- **Documentos adicionales:** PDF, pptx, docx, xlsx, ZIP o imágenes; hasta 5 archivos de máximo 4 MB cada uno.
+- **Final:** 3 minutos de pitch y 3 de preguntas. Se pueden usar diapositivas.
+- **Revisión:** no hay herramienta preferida. Lo importante es que se pueda ejecutar con instrucciones claras en el README; Docker ayuda.
+- **Piloto con grupo de control:** suma como complemento.
+
+**Pendientes:**
+1. **Peso de la hora pico en el ICE.** Propuesta revisada: dejarlo como está y explicarlo. El ICE mide la oportunidad de ahorrar energía; los MW en punta se cuentan aparte en El Niño. Además, mostrar cuánto cambia el orden si la punta pesara más.
+2. **Alinear con la CREG (Circular 348 de 2026).** La meta es la misma (mediana de los consumos promedio diarios). La CREG no cobra hasta el 110 % y reconoce ahorro por debajo del 90 %. Hay que decidir si el premio del prepago y del coach pasa del 95 % al 90 % para citarla tal cual.
+3. **Modo claro del tablero:** si se agrega o no. El reporte PDF ya es claro.
+4. **Perfiles:** siguen inestables; no se usan para decidir.
 
 ## Fechas que mandan (portal)
 

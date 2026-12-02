@@ -240,7 +240,7 @@ def generar(carpeta: Path | str) -> Path:
     fichas = "".join(_ficha(r, hogar) for hogar in h.sort_values("ice").index)
     cuerpo = f"""
 <main>
-  <h1>ICE · Índice de Comportamiento Energético del hogar</h1>
+  <h1>Embalse en casa</h1><p><b>ICE · Índice de Comportamiento Energético del hogar</b></p>
   <p class="nota">Hackatón Innóvate Grupo EPM 2026 · José Elías Díaz Marín y Yader Alejandro Vega Sabogal ·
   {len(h)} hogares · generado el {date.today():%d/%m/%Y}</p>
   {aviso}
@@ -258,7 +258,7 @@ def generar(carpeta: Path | str) -> Path:
     salida = c / "reporte.html"
     salida.write_text(f"<!doctype html><html lang='es'><head><meta charset='utf-8'>"
                       f"<meta name='viewport' content='width=device-width,initial-scale=1'>"
-                      f"<title>Reporte ICE</title><style>{CSS}</style></head><body>{cuerpo}</body></html>",
+                      f"<title>Embalse en casa · Reporte ICE</title><style>{CSS}</style></head><body>{cuerpo}</body></html>",
                       encoding="utf-8")
     return salida
 

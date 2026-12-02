@@ -27,7 +27,7 @@ from ice import coach, config, nino, portafolio, prepago, sintetico  # noqa: E40
 from ice import pago as modelo_pago  # noqa: E402
 from ice.indice import NOMBRES  # noqa: E402
 
-st.set_page_config(page_title="ICE · Tablero", page_icon=":material/bolt:", layout="wide")
+st.set_page_config(page_title="Embalse en casa · ICE", page_icon=":material/bolt:", layout="wide")
 estilo.aplicar()
 GRAFICO = {"displayModeBar": False}
 MESES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"]
@@ -96,7 +96,7 @@ if not carpetas:
     st.stop()
 
 with st.sidebar:
-    st.markdown("### Tablero del ICE")
+    st.markdown("### Embalse en casa")
     carpeta = st.selectbox("Resultados", carpetas, format_func=nombre_carpeta)
     r = cargar(str(carpeta), (carpeta / datos.REQUERIDO).stat().st_mtime)
     h = r.hogares
@@ -112,7 +112,7 @@ son_sinteticos = datos.es_sintetico(carpeta)
 n = len(h)
 cal = r.calidad.get("ami", {})
 riesgo_alto = h["prob_mora"] >= config.UMBRAL_RIESGO_PRODUCTO
-st.title("Índice de Comportamiento Energético")
+st.title("Embalse en casa")
 st.caption(f"{n} hogares, consumo hora a hora del {fecha(cal.get('desde', '¿?'))} al {fecha(cal.get('hasta', '¿?'))}.")
 if son_sinteticos:
     estilo.aviso("Datos sintéticos.", "Las cifras son de demostración y no describen a los hogares de EPM.")
