@@ -110,8 +110,9 @@ notebooks/      notebook de punta a punta, ejecutado sobre los datos sintéticos
 Los términos de la hackatón (§13) permiten herramientas de IA siempre que su uso se identifique. Lo declaramos así:
 
 - **Herramienta:** Claude Code (Anthropic), como asistente de programación.
-- **Para qué:** estructura del proyecto, generador de datos sintéticos, código del pipeline, tablero, pruebas y documentación.
-- **Sin datos de EPM:** el asistente nunca recibió datos de EPM. Trabajó solo con datos sintéticos y con metadatos (nombres de columnas, conteos y errores sin valores). Un hook de Claude Code ([.claude/hooks/bloquear-datos-reales.py](.claude/hooks/bloquear-datos-reales.py)) bloquea cualquier acceso del asistente a los datos reales y a los resultados calculados con ellos.
+- **Para qué:** estructura del proyecto, generador de datos sintéticos, código del pipeline, tablero, pruebas, documentación y guion del video.
+- **Sin datos de EPM:** el asistente nunca recibió datos de EPM. Trabajó solo con datos sintéticos, con metadatos (nombres de columnas, conteos y errores sin valores) y con agregados de toda la muestra que le pasó el equipo (métricas del modelo y totales de impacto, las mismas cifras que salen en el video). Un hook de Claude Code ([.claude/hooks/bloquear-datos-reales.py](.claude/hooks/bloquear-datos-reales.py)) bloquea cualquier acceso del asistente a los datos reales y a los resultados calculados con ellos.
+- **Edición del video:** herramientas locales con IA: Whisper para los subtítulos y ACE-Step para la música instrumental.
 - **Lo que hizo el equipo:** el análisis de los datos reales, las decisiones de modelado y la defensa técnica.
 
 Librerías de terceros: pandas, NumPy, scikit-learn, SciPy, Plotly, Streamlit, Matplotlib, holidays (ver `pyproject.toml`).

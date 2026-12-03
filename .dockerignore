@@ -9,6 +9,8 @@ privado/
 # Lo que no hace falta para correr
 .git/
 .venv/
+venv/
+**/venv/
 .claude/
 **/__pycache__/
 .pytest_cache/
